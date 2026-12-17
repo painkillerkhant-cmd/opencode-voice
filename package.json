@@ -6,7 +6,8 @@
   "license": "MIT",
   "exports": {
     ".": "./src/index.ts",
-    "./tui": "./src/tui.tsx"
+    "./tui": "./src/tui.tsx",
+    "./gui-experimental": "./gui/plugin.toml"
   },
   "dependencies": {
     "@opencode/plugin": "^2.5.1"
@@ -22,5 +23,9 @@
     "@types/node": "^26.6.12",
     "solid-js": "^1.9.21",
     "typescript": "^7.0.2"
-  }
+  },
+  "files": [
+    "src",
+    "gui"
+  ]
 }

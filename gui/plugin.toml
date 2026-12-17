@@ -1,0 +1,11 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "voice"
+name = "Voice"
+version = "0.1.0"
+contract = "1.21"
+description = "Voice input for OpenCode Desktop: speak and the transcript lands in the composer."
+capabilities = ["process", "microphone"]
+entry = "init.js"
+
+[[stores]]
+name = "last-transcript"

@@ -7,6 +7,7 @@ speak, and your words are transcribed locally and sent as a prompt.
 - **Robot widget** in the prompt footer: `[◉_◉] voice` → `[◉o◉] listening…` → `[◉~◉] transcribing…`
 - **Click or keybind** to toggle recording on and off.
 - **Model-callable tool**: the agent can call `voice_listen` when it needs to hear you.
+- **Desktop GUI part** (`gui/`): a robot pill above the composer in OpenCode Desktop -- click to listen, and the transcript is inserted into your prompt.
 
 ## Screenshot
 
@@ -101,6 +102,19 @@ See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
 The helper understands `--model` (whisper size), `--language` (`en`, `my`, ...),
 `--silence-seconds`, `--max-seconds` and `--no-gate`; pass them in
 `sttCommand` to tune accuracy and speed.
+
+## Desktop app (GUI part)
+
+The plugin also ships a GUI part for OpenCode Desktop (`gui/`): a small robot
+pill above the composer.
+
+- Click the pill for **Start listening** / **Stop listening**; the menu also
+  inserts your last transcript again.
+- When the helper returns text, it is inserted into the composer (not sent),
+  so you can edit it before pressing enter.
+- Enable it once in **Settings > Extensions > Plugins** and approve the
+  `process` and `microphone` capabilities. It reads the same `sttCommand`
+  options from the `opencode.jsonc` entry.
 
 ## Troubleshooting
 
