@@ -47,14 +47,18 @@ export default Plugin.define({
 
     const deliver = async () => {
       const line = stdout.trim().split("\n").at(-1) ?? "{}"
-      let result: { text?: string; error?: string }
+      let result: { text?: string; error?: string; levels?: { vad_max?: number; peak?: number } }
       try {
-        result = JSON.parse(line) as { text?: string; error?: string }
+        result = JSON.parse(line) as { text?: string; error?: string; levels?: { vad_max?: number; peak?: number } }
       } catch {
         result = { error: stderr.trim() || "invalid helper output" }
       }
       if (!result.text) {
-        toast(result.error ?? "No speech detected.", "warning")
+        const levels = result.levels
+        const detail = levels
+          ? ` (vad ${levels.vad_max ?? "?"}, peak ${levels.peak ?? "?"})`
+          : ""
+        toast((result.error ?? "No speech detected.") + detail, "warning")
         return
       }
       const current = context.ui.router.current() as
