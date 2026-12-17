@@ -37,10 +37,10 @@ CHUNK = 1024
 # Calibration: measure the room for this long, then set the speech threshold
 # relative to the noise floor. A fixed threshold is useless on noisy mics.
 CALIBRATION_SECONDS = 0.5
-NOISE_MULTIPLIER = 2.5
+NOISE_MULTIPLIER = 1.5
 MIN_THRESHOLD = 300  # never go below this RMS
 SILENCE_SECONDS = 1.5
-STARTUP_SILENCE_SECONDS = 5.0
+STARTUP_SILENCE_SECONDS = 8.0
 MAX_RECORD_SECONDS = 15.0
 
 # Set by SIGINT so the plugin can toggle recording off. A second SIGINT
@@ -72,15 +72,19 @@ def record_until_silence(
     silence_seconds: float = SILENCE_SECONDS,
     startup_silence_seconds: float = STARTUP_SILENCE_SECONDS,
     max_seconds: float = MAX_RECORD_SECONDS,
-) -> tuple[bytes, bool]:
+    gate: bool = True,
+) -> tuple[bytes, bool, dict]:
     """Record from the default microphone until silence.
 
     When ``silence_threshold`` is None, the first ``calibration_seconds`` of
     audio establish the noise floor and the threshold is
-    ``max(noise_floor * NOISE_MULTIPLIER, MIN_THRESHOLD)``.
+    ``max(noise_floor * NOISE_MULTIPLIER, MIN_THRESHOLD)``. With ``gate=False``
+    nothing is treated as silence and recording always runs to ``max_seconds``
+    (or until SIGINT), leaving trimming to Whisper's VAD.
 
-    Returns ``(wav_bytes, has_speech)`` where wav_bytes is 16-bit mono PCM
-    wrapped in a WAV container.
+    Returns ``(wav_bytes, has_speech, levels)`` where wav_bytes is 16-bit mono
+    PCM wrapped in a WAV container and levels holds the measured noise floor,
+    threshold and peak amplitude for debugging.
     """
     import sounddevice as sd
 
@@ -94,6 +98,7 @@ def record_until_silence(
     noise_samples: list[float] = []
     silence_count = 0
     has_speech = False
+    peak = 0.0
     threshold = silence_threshold
 
     with sd.RawInputStream(
@@ -109,8 +114,11 @@ def record_until_silence(
             data = bytes(raw)
             frames.append(data)
 
+            amplitude = _rms(data)
+            peak = max(peak, amplitude)
+
             if index < calibration_chunks:
-                noise_samples.append(_rms(data))
+                noise_samples.append(amplitude)
                 if index == calibration_chunks - 1 and threshold is None:
                     noise_samples.sort()
                     floor = noise_samples[len(noise_samples) // 2]
@@ -118,7 +126,9 @@ def record_until_silence(
                 continue
 
             assert threshold is not None
-            amplitude = _rms(data)
+            if not gate:
+                has_speech = True
+                continue
             if amplitude > threshold:
                 has_speech = True
                 silence_count = 0
@@ -135,7 +145,8 @@ def record_until_silence(
         wf.setsampwidth(2)  # 16-bit
         wf.setframerate(sample_rate)
         wf.writeframes(b"".join(frames))
-    return buf.getvalue(), has_speech
+    levels = {"threshold": threshold, "peak": round(peak)}
+    return buf.getvalue(), has_speech, levels
 
 
 def transcribe(
@@ -215,6 +226,12 @@ def main(argv: list[str] | None = None) -> int:
         default=MAX_RECORD_SECONDS,
         help="Hard recording ceiling.",
     )
+    parser.add_argument(
+        "--no-gate",
+        action="store_true",
+        help="Skip silence detection: always record until --max-seconds "
+        "and let Whisper's VAD trim the audio.",
+    )
     args = parser.parse_args(argv)
 
     # First SIGINT stops recording and transcribes what was captured;
@@ -222,17 +239,18 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, _request_stop)
 
     try:
-        wav, has_speech = record_until_silence(
+        wav, has_speech, levels = record_until_silence(
             silence_threshold=args.silence_threshold,
             silence_seconds=args.silence_seconds,
             startup_silence_seconds=args.startup_silence_seconds,
             max_seconds=args.max_seconds,
+            gate=not args.no_gate,
         )
     except Exception as exc:
         result = {"text": "", "error": f"recording failed: {exc}"}
     else:
         if not has_speech:
-            result = {"text": "", "error": "no speech detected"}
+            result = {"text": "", "error": "no speech detected", "levels": levels}
         else:
             try:
                 result = transcribe(

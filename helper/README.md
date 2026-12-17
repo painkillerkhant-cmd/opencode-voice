@@ -34,6 +34,7 @@ Useful flags:
 | `--model SIZE` | Whisper size: `tiny`, `base` (default), `small`, ... |
 | `--language CODE` | Force a language (`en`, `my`, ...) instead of auto-detect. |
 | `--max-seconds N` | Hard recording ceiling (default 15). |
+| `--no-gate` | Skip silence detection: always record to `--max-seconds` and let Whisper's VAD trim. Best on noisy mics. |
 | `--silence-seconds N` | Silence that ends the recording (default 1.5). |
 | `--silence-threshold RMS` | Disable the automatic room-noise calibration. |
 

@@ -99,7 +99,7 @@ See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
 | `timeoutMs` | `120000` | How long to wait for the helper. |
 
 The helper understands `--model` (whisper size), `--language` (`en`, `my`, ...),
-`--silence-seconds`, `--max-seconds` and `--silence-threshold`; pass them in
+`--silence-seconds`, `--max-seconds`, `--silence-threshold` and `--no-gate`; pass them in
 `sttCommand` to tune accuracy and speed.
 
 ## Troubleshooting
