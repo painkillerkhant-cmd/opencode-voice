@@ -37,7 +37,10 @@ The `av<19` pin matters: faster-whisper 1.2.x passes `metadata_errors` to
 
 ### 2. Load the plugin
 
-Add an entry to `~/.config/opencode/opencode.jsonc` (see `examples/opencode.jsonc`):
+The plugin has two parts, so it is registered in two places with the same
+options:
+
+`~/.config/opencode/opencode.jsonc` -- server part (the `voice_listen` tool):
 
 ```jsonc
 {
@@ -57,8 +60,28 @@ Add an entry to `~/.config/opencode/opencode.jsonc` (see `examples/opencode.json
 }
 ```
 
-OpenCode reloads plugins when the config is saved; restart it if the robot does
-not appear.
+`~/.config/opencode/cli.json` -- TUI part (robot widget + keybind):
+
+```json
+{
+  "plugins": [
+    {
+      "package": "/path/to/opencode-voice",
+      "options": {
+        "bind": "ctrl+space",
+        "sttCommand": [
+          "/path/to/opencode-voice/helper/.venv-voice/bin/python",
+          "/path/to/opencode-voice/helper/voice_helper.py",
+          "--json"
+        ]
+      }
+    }
+  ]
+}
+```
+
+See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
+`cli.json` live; restart OpenCode if the robot does not appear.
 
 ## Usage
 

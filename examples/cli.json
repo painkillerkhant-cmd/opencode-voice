@@ -1,0 +1,19 @@
+// Example: TUI part of the voice plugin (robot widget + keybind).
+// Save as ~/.config/opencode/cli.json. The server part is configured in
+// opencode.jsonc -- see examples/opencode.jsonc.
+{
+  "plugins": [
+    {
+      "package": "/path/to/opencode-voice",
+      "options": {
+        "bind": "ctrl+space",
+        "sttCommand": [
+          "/path/to/opencode-voice/helper/.venv-voice/bin/python",
+          "/path/to/opencode-voice/helper/voice_helper.py",
+          "--json"
+        ],
+        "timeoutMs": 300000
+      }
+    }
+  ]
+}
