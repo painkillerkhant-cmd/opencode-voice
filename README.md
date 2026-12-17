@@ -1,0 +1,94 @@
+# opencode-voice
+
+Voice input for [OpenCode](https://opencode.ai): press a key (or click the robot),
+speak, and your words are transcribed locally and sent as a prompt.
+
+- **Local speech-to-text** with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) -- no audio leaves your machine.
+- **Robot widget** in the prompt footer: `[◉_◉] voice` → `[◉o◉] listening…` → `[◉~◉] transcribing…`
+- **Click or keybind** to toggle recording on and off.
+- **Model-callable tool**: the agent can call `voice_listen` when it needs to hear you.
+
+## Screenshot
+
+<!-- TODO: add assets/screenshot.png once recorded -->
+
+## Requirements
+
+- OpenCode (V2)
+- Node.js 22+
+- Python 3.13 (faster-whisper has no wheels for 3.14 yet) with `faster-whisper`,
+  `sounddevice`, `soundfile`, `numpy` and `av>=11,<19`
+- PortAudio (`libportaudio2` on Debian/Ubuntu) and a microphone
+
+## Install
+
+### 1. Set up the speech helper
+
+```bash
+cd helper
+uv venv .venv-voice --python 3.13
+uv pip install --python .venv-voice/bin/python \
+    faster-whisper sounddevice soundfile numpy "av>=11,<19"
+sudo apt install libportaudio2   # Debian/Ubuntu
+```
+
+The `av<19` pin matters: faster-whisper 1.2.x passes `metadata_errors` to
+`av.open()`, which PyAV 19 removed.
+
+### 2. Load the plugin
+
+Add an entry to `~/.config/opencode/opencode.jsonc` (see `examples/opencode.jsonc`):
+
+```jsonc
+{
+  "plugins": [
+    {
+      "package": "/path/to/opencode-voice",
+      "options": {
+        "bind": "ctrl+space",
+        "sttCommand": [
+          "/path/to/opencode-voice/helper/.venv-voice/bin/python",
+          "/path/to/opencode-voice/helper/voice_helper.py",
+          "--json"
+        ]
+      }
+    }
+  ]
+}
+```
+
+OpenCode reloads plugins when the config is saved; restart it if the robot does
+not appear.
+
+## Usage
+
+- **Click the robot** in the prompt footer, or press **`ctrl+space`**, to start
+  recording. Click/press again to stop and transcribe.
+- Review the transcript in the confirmation dialog, then send or discard it.
+- Or ask the model: *"Use voice_listen and tell me what I said."*
+
+## Options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `bind` | `ctrl+space` | Keybind for the voice toggle. |
+| `sttCommand` | (required) | Command that records and prints `{"text": "...", "error"?: "..."}` as JSON. |
+| `timeoutMs` | `120000` | How long to wait for the helper. |
+
+The helper understands `--model` (whisper size), `--language` (`en`, `my`, ...),
+`--silence-seconds`, `--max-seconds` and `--silence-threshold`; pass them in
+`sttCommand` to tune accuracy and speed.
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| `TypeError: open() got an unexpected keyword argument 'metadata_errors'` | `uv pip install --python .venv-voice/bin/python "av>=11,<19"` |
+| No microphone found | Install PortAudio and check the mic with `arecord -l`. |
+| Slow first transcription | Normal: the Whisper model (~140 MB for `base`) downloads once. |
+| Transcript keeps cutting off | Lower `--silence-seconds` is not the fix -- raise the mic gain or pass a lower `--silence-threshold`. |
+| Wrong words | Try `--model small` or `--language en`, and speak closer to the mic. |
+
+## License
+
+[MIT](LICENSE)
