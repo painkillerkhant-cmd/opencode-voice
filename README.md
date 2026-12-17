@@ -125,6 +125,7 @@ pill above the composer.
 | Slow first transcription | Normal: the Whisper model (~140 MB for `base`) downloads once. |
 | Transcript keeps cutting off | Raise `--silence-seconds`, or use `--no-gate` to record to `--max-seconds` and let Whisper's VAD trim. |
 | Wrong words | Try `--model small` or `--language en`, and speak closer to the mic. |
+| Desktop: `ignoring invalid ./gui-experimental export` (Cannot find package) | The GUI loader imports the package by name. From the repo root: `mkdir -p node_modules && ln -sfn ../.. node_modules/opencode-voice`, then restart the app. |
 | `Send` seems to do nothing | The prompt is delivered to the session named in the dialog; from Home the plugin creates a session and opens it. If no session opens, read the toast (it carries the error) and check the newest session in the list. |
 
 ## License
