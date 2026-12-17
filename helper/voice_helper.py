@@ -72,16 +72,16 @@ def _vad_model():
     return get_vad_model()
 
 
-def _has_speech(model, pcm: bytes) -> bool:
-    """True when the Silero VAD hears speech anywhere in the pcm window."""
+def _speech_score(model, pcm: bytes) -> float:
+    """Highest Silero VAD speech probability in the pcm window."""
     audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
     if audio.size == 0:
-        return False
+        return 0.0
     pad = (-audio.size) % 512
     if pad:
         audio = np.pad(audio, (0, pad))
     probs = model(audio)
-    return bool((probs > VAD_THRESHOLD).any())
+    return float(probs.max()) if probs.size else 0.0
 
 
 def record_until_silence(
@@ -116,6 +116,7 @@ def record_until_silence(
     peak = 0.0
     speech_seen = False
     last_speech_at = 0.0
+    vad_max = 0.0
     vad = _vad_model() if gate else None
 
     with sd.RawInputStream(
@@ -141,7 +142,9 @@ def record_until_silence(
                 continue
 
             now = index / chunks_per_second
-            if _has_speech(vad, bytes(recent)):
+            score = _speech_score(vad, bytes(recent))
+            vad_max = max(vad_max, score)
+            if score > VAD_THRESHOLD:
                 speech_seen = True
                 last_speech_at = now
             elif speech_seen and now - last_speech_at >= silence_seconds:
@@ -158,6 +161,7 @@ def record_until_silence(
     levels = {
         "peak": round(peak),
         "duration": round(len(frames) * CHUNK / sample_rate, 2),
+        "vad_max": round(vad_max, 3),
     }
     return buf.getvalue(), speech_seen or not gate, levels
 
@@ -234,6 +238,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Hard recording ceiling.",
     )
     parser.add_argument(
+        "--save-wav",
+        default=None,
+        metavar="PATH",
+        help="Write the captured audio to PATH for debugging.",
+    )
+    parser.add_argument(
         "--no-gate",
         action="store_true",
         help="Skip VAD endpointing: always record until --max-seconds "
@@ -255,6 +265,9 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         result = {"text": "", "error": f"recording failed: {exc}"}
     else:
+        if args.save_wav:
+            with open(args.save_wav, "wb") as fh:
+                fh.write(wav)
         if not has_speech:
             result = {"text": "", "error": "no speech detected", "levels": levels}
         else:
