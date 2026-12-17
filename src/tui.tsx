@@ -85,6 +85,8 @@ export default Plugin.define({
       if (!confirmed) return
       try {
         await context.client.session.prompt({ sessionID, text: result.text })
+        // Show the session the prompt went to (it may have just been created).
+        context.ui.router.navigate({ type: "session", sessionID })
       } catch (error) {
         toast(`Could not send prompt: ${String(error)}`, "error")
       }
