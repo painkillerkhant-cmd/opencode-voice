@@ -64,11 +64,19 @@ export default Plugin.define({
       const current = context.ui.router.current() as
         | { type?: string; sessionID?: string }
         | undefined
-      const sessionID = current?.sessionID
+      let sessionID = current?.sessionID
       if (!sessionID) {
-        toast("Open a session first.", "warning")
-        return
+        // On the home screen there is no session yet: create one so the
+        // spoken prompt lands somewhere.
+        try {
+          const created = await context.client.session.create({})
+          sessionID = created.id
+        } catch (error) {
+          toast(`Could not create a session: ${String(error)}`, "error")
+          return
+        }
       }
+      if (!sessionID) return
       const confirmed = await context.ui.dialog.confirm({
         title: "Send voice input?",
         message: result.text,
