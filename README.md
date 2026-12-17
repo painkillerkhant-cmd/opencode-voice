@@ -48,7 +48,7 @@ options:
     {
       "package": "/path/to/opencode-voice",
       "options": {
-        "bind": "alt+v",
+        "bind": "<leader>v",
         "sttCommand": [
           "/path/to/opencode-voice/helper/.venv-voice/bin/python",
           "/path/to/opencode-voice/helper/voice_helper.py",
@@ -68,7 +68,7 @@ options:
     {
       "package": "/path/to/opencode-voice",
       "options": {
-        "bind": "alt+v",
+        "bind": "<leader>v",
         "sttCommand": [
           "/path/to/opencode-voice/helper/.venv-voice/bin/python",
           "/path/to/opencode-voice/helper/voice_helper.py",
@@ -85,7 +85,7 @@ See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
 
 ## Usage
 
-- **Click the robot** in the prompt footer, or press **`alt+v`**, to start
+- **Click the robot** in the prompt footer, or press **`<leader>v`**, to start
   recording. Click/press again to stop and transcribe.
 - Review the transcript in the confirmation dialog, then send or discard it.
 - Or ask the model: *"Use voice_listen and tell me what I said."*
@@ -94,7 +94,7 @@ See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `bind` | `alt+v` | Keybind for the voice toggle. |
+| `bind` | `<leader>v` | Keybind for the voice toggle. |
 | `sttCommand` | (required) | Command that records and prints `{"text": "...", "error"?: "..."}` as JSON. |
 | `timeoutMs` | `120000` | How long to wait for the helper. |
 

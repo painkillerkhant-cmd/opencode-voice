@@ -138,12 +138,13 @@ export default Plugin.define({
           id: "voice.toggle",
           title: "Voice input (toggle)",
           group: "Voice",
-          bind: options.bind ?? "alt+v",
+          bind: options.bind ?? "<leader>v",
           palette: true,
           slash: { name: "voice" },
           run: toggle,
         },
       ],
+      bindings: ["voice.toggle"],
     }))
   },
 })

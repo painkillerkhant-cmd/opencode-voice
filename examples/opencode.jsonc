@@ -5,7 +5,7 @@
     {
       "package": "/path/to/opencode-voice",
       "options": {
-        "bind": "alt+v",
+        "bind": "<leader>v",
         "sttCommand": [
           "/path/to/opencode-voice/.venv-voice/bin/python",
           "/path/to/opencode-voice/helper/voice_helper.py",
