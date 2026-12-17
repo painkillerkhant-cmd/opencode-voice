@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Voice helper for the OpenCode voice plugin.
 
-Records from the default microphone until silence, transcribes locally with
-faster-whisper, and prints the result as JSON (default) or plain text.
+Records from the default microphone, detects the end of speech with Silero
+VAD (bundled with faster-whisper), transcribes locally, and prints the result
+as JSON (default) or plain text.
 
 Runs on its own Python 3.13 venv because faster-whisper/ctranslate2 do not
 ship wheels for the workspace's Python 3.14 yet:
@@ -31,16 +32,16 @@ import struct
 import sys
 import wave
 
+import numpy as np
+
 SAMPLE_RATE = 16000
 CHANNELS = 1
-CHUNK = 1024
-# Calibration: measure the room for this long, then set the speech threshold
-# relative to the noise floor. A fixed threshold is useless on noisy mics.
-CALIBRATION_SECONDS = 0.5
-NOISE_MULTIPLIER = 1.5
-MIN_THRESHOLD = 300  # never go below this RMS
-SILENCE_SECONDS = 1.5
-STARTUP_SILENCE_SECONDS = 8.0
+CHUNK = 1024  # 64 ms at 16 kHz
+VAD_CHECK_SECONDS = 0.5  # how often the speech detector runs while recording
+VAD_WINDOW_SECONDS = 1.5  # how much recent audio each check looks at
+VAD_THRESHOLD = 0.5
+SILENCE_SECONDS = 1.5  # no speech for this long after speaking -> stop
+STARTUP_SILENCE_SECONDS = 8.0  # give up if speech never starts
 MAX_RECORD_SECONDS = 15.0
 
 # Set by SIGINT so the plugin can toggle recording off. A second SIGINT
@@ -64,42 +65,58 @@ def _rms(data: bytes) -> float:
     return (sum(s * s for s in shorts) / n) ** 0.5
 
 
+def _vad_model():
+    """Load the Silero VAD model that ships with faster-whisper."""
+    from faster_whisper.vad import get_vad_model
+
+    return get_vad_model()
+
+
+def _has_speech(model, pcm: bytes) -> bool:
+    """True when the Silero VAD hears speech anywhere in the pcm window."""
+    audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+    if audio.size == 0:
+        return False
+    pad = (-audio.size) % 512
+    if pad:
+        audio = np.pad(audio, (0, pad))
+    probs = model(audio)
+    return bool((probs > VAD_THRESHOLD).any())
+
+
 def record_until_silence(
     *,
     sample_rate: int = SAMPLE_RATE,
-    silence_threshold: float | None = None,
-    calibration_seconds: float = CALIBRATION_SECONDS,
     silence_seconds: float = SILENCE_SECONDS,
     startup_silence_seconds: float = STARTUP_SILENCE_SECONDS,
     max_seconds: float = MAX_RECORD_SECONDS,
     gate: bool = True,
 ) -> tuple[bytes, bool, dict]:
-    """Record from the default microphone until silence.
+    """Record from the default microphone until the speaker stops.
 
-    When ``silence_threshold`` is None, the first ``calibration_seconds`` of
-    audio establish the noise floor and the threshold is
-    ``max(noise_floor * NOISE_MULTIPLIER, MIN_THRESHOLD)``. With ``gate=False``
-    nothing is treated as silence and recording always runs to ``max_seconds``
-    (or until SIGINT), leaving trimming to Whisper's VAD.
+    With ``gate=True`` (default), Silero VAD decides when speech started and
+    when it has been quiet for ``silence_seconds``; recording also stops after
+    ``startup_silence_seconds`` if nothing was said. With ``gate=False``
+    nothing is treated as silence and recording runs to ``max_seconds`` (or
+    SIGINT), leaving trimming to Whisper's VAD.
 
     Returns ``(wav_bytes, has_speech, levels)`` where wav_bytes is 16-bit mono
-    PCM wrapped in a WAV container and levels holds the measured noise floor,
-    threshold and peak amplitude for debugging.
+    PCM wrapped in a WAV container and levels holds peak amplitude and
+    duration for debugging.
     """
     import sounddevice as sd
 
     chunks_per_second = sample_rate / CHUNK
-    calibration_chunks = max(1, int(calibration_seconds * chunks_per_second))
-    silence_chunks = int(silence_seconds * chunks_per_second)
-    startup_silence_chunks = max(1, int(startup_silence_seconds * chunks_per_second))
+    check_chunks = max(1, int(VAD_CHECK_SECONDS * chunks_per_second))
+    window_samples = int(VAD_WINDOW_SECONDS * sample_rate)
     max_chunks = int(max_seconds * chunks_per_second)
 
     frames: list[bytes] = []
-    noise_samples: list[float] = []
-    silence_count = 0
-    has_speech = False
+    recent = bytearray()
     peak = 0.0
-    threshold = silence_threshold
+    speech_seen = False
+    last_speech_at = 0.0
+    vad = _vad_model() if gate else None
 
     with sd.RawInputStream(
         samplerate=sample_rate,
@@ -113,31 +130,24 @@ def record_until_silence(
             raw, _ = stream.read(CHUNK)
             data = bytes(raw)
             frames.append(data)
-
-            amplitude = _rms(data)
-            peak = max(peak, amplitude)
-
-            if index < calibration_chunks:
-                noise_samples.append(amplitude)
-                if index == calibration_chunks - 1 and threshold is None:
-                    noise_samples.sort()
-                    floor = noise_samples[len(noise_samples) // 2]
-                    threshold = max(floor * NOISE_MULTIPLIER, MIN_THRESHOLD)
+            peak = max(peak, _rms(data))
+            if vad is None:
                 continue
 
-            assert threshold is not None
-            if not gate:
-                has_speech = True
+            recent += data
+            if len(recent) > window_samples * 2:
+                del recent[: len(recent) - window_samples * 2]
+            if index % check_chunks != check_chunks - 1:
                 continue
-            if amplitude > threshold:
-                has_speech = True
-                silence_count = 0
-            elif not has_speech and index >= startup_silence_chunks + calibration_chunks:
+
+            now = index / chunks_per_second
+            if _has_speech(vad, bytes(recent)):
+                speech_seen = True
+                last_speech_at = now
+            elif speech_seen and now - last_speech_at >= silence_seconds:
                 break
-            elif has_speech:
-                silence_count += 1
-                if silence_count >= silence_chunks:
-                    break
+            elif not speech_seen and now >= startup_silence_seconds:
+                break
 
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
@@ -145,8 +155,11 @@ def record_until_silence(
         wf.setsampwidth(2)  # 16-bit
         wf.setframerate(sample_rate)
         wf.writeframes(b"".join(frames))
-    levels = {"threshold": threshold, "peak": round(peak)}
-    return buf.getvalue(), has_speech, levels
+    levels = {
+        "peak": round(peak),
+        "duration": round(len(frames) * CHUNK / sample_rate, 2),
+    }
+    return buf.getvalue(), speech_seen or not gate, levels
 
 
 def transcribe(
@@ -203,16 +216,10 @@ def main(argv: list[str] | None = None) -> int:
         help="Language code (en, my, ...). Default: auto-detect.",
     )
     parser.add_argument(
-        "--silence-threshold",
-        type=float,
-        default=None,
-        help="RMS threshold for speech. Default: calibrated from the room.",
-    )
-    parser.add_argument(
         "--silence-seconds",
         type=float,
         default=SILENCE_SECONDS,
-        help="Seconds of silence that ends the recording.",
+        help="Seconds of silence after speech that ends the recording.",
     )
     parser.add_argument(
         "--startup-silence-seconds",
@@ -229,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--no-gate",
         action="store_true",
-        help="Skip silence detection: always record until --max-seconds "
+        help="Skip VAD endpointing: always record until --max-seconds "
         "and let Whisper's VAD trim the audio.",
     )
     args = parser.parse_args(argv)
@@ -240,7 +247,6 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         wav, has_speech, levels = record_until_silence(
-            silence_threshold=args.silence_threshold,
             silence_seconds=args.silence_seconds,
             startup_silence_seconds=args.startup_silence_seconds,
             max_seconds=args.max_seconds,

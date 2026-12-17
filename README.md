@@ -99,7 +99,7 @@ See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
 | `timeoutMs` | `120000` | How long to wait for the helper. |
 
 The helper understands `--model` (whisper size), `--language` (`en`, `my`, ...),
-`--silence-seconds`, `--max-seconds`, `--silence-threshold` and `--no-gate`; pass them in
+`--silence-seconds`, `--max-seconds` and `--no-gate`; pass them in
 `sttCommand` to tune accuracy and speed.
 
 ## Troubleshooting
@@ -109,7 +109,7 @@ The helper understands `--model` (whisper size), `--language` (`en`, `my`, ...),
 | `TypeError: open() got an unexpected keyword argument 'metadata_errors'` | `uv pip install --python .venv-voice/bin/python "av>=11,<19"` |
 | No microphone found | Install PortAudio and check the mic with `arecord -l`. |
 | Slow first transcription | Normal: the Whisper model (~140 MB for `base`) downloads once. |
-| Transcript keeps cutting off | Lower `--silence-seconds` is not the fix -- raise the mic gain or pass a lower `--silence-threshold`. |
+| Transcript keeps cutting off | Raise `--silence-seconds`, or use `--no-gate` to record to `--max-seconds` and let Whisper's VAD trim. |
 | Wrong words | Try `--model small` or `--language en`, and speak closer to the mic. |
 
 ## License

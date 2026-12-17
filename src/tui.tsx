@@ -26,28 +26,35 @@ export default Plugin.define({
     const sttCommand = options.sttCommand
     if (!sttCommand || sttCommand.length === 0) return
     const [cmd, ...args] = sttCommand
+    const timeoutMs = options.timeoutMs ?? 120_000
 
     const [state, setState] = createSignal<VoiceState>("idle")
     let proc: ChildProcess | undefined
     let stdout = ""
+    let stderr = ""
+    let settled = true
+    let timer: ReturnType<typeof setTimeout> | undefined
 
-    const parse = (): { text: string; error?: string } => {
-      const line = stdout.trim().split("\n").at(-1) ?? "{}"
-      try {
-        return JSON.parse(line) as { text: string; error?: string }
-      } catch {
-        return { text: "", error: "invalid helper output" }
-      }
+    const toast = (
+      message: string,
+      variant: "info" | "warning" | "error" | "success" = "info",
+    ) => context.ui.toast.show({ title: "Voice", message, variant })
+
+    const clearTimer = () => {
+      if (timer) clearTimeout(timer)
+      timer = undefined
     }
 
     const deliver = async () => {
-      const result = parse()
+      const line = stdout.trim().split("\n").at(-1) ?? "{}"
+      let result: { text?: string; error?: string }
+      try {
+        result = JSON.parse(line) as { text?: string; error?: string }
+      } catch {
+        result = { error: stderr.trim() || "invalid helper output" }
+      }
       if (!result.text) {
-        context.ui.toast.show({
-          title: "Voice",
-          message: result.error ?? "No speech detected.",
-          variant: "warning",
-        })
+        toast(result.error ?? "No speech detected.", "warning")
         return
       }
       const current = context.ui.router.current() as
@@ -55,11 +62,7 @@ export default Plugin.define({
         | undefined
       const sessionID = current?.sessionID
       if (!sessionID) {
-        context.ui.toast.show({
-          title: "Voice",
-          message: "Open a session first.",
-          variant: "warning",
-        })
+        toast("Open a session first.", "warning")
         return
       }
       const confirmed = await context.ui.dialog.confirm({
@@ -71,44 +74,56 @@ export default Plugin.define({
       try {
         await context.client.session.prompt({ sessionID, text: result.text })
       } catch (error) {
-        context.ui.toast.show({
-          title: "Voice",
-          message: `Could not send prompt: ${String(error)}`,
-          variant: "error",
-        })
+        toast(`Could not send prompt: ${String(error)}`, "error")
       }
     }
 
-    const stop = () => {
-      if (!proc) return
-      // SIGINT lets the helper finalize the recording and transcribe it.
-      setState("transcribing")
-      proc.kill("SIGINT")
+    const finish = () => {
+      if (settled) return
+      settled = true
+      proc = undefined
+      clearTimer()
+      setState("idle")
+      void deliver()
     }
 
     const start = () => {
       if (state() !== "idle") return
       stdout = ""
+      stderr = ""
+      settled = false
       const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] })
       proc = child
       child.stdout?.on("data", (chunk) => {
         stdout += String(chunk)
       })
+      child.stderr?.on("data", (chunk) => {
+        stderr += String(chunk)
+      })
       child.on("error", (error) => {
+        if (settled) return
+        settled = true
         proc = undefined
+        clearTimer()
         setState("idle")
-        context.ui.toast.show({
-          title: "Voice",
-          message: `Voice helper failed: ${String(error)}`,
-          variant: "error",
-        })
+        toast(`Voice helper failed: ${String(error)}`, "error")
       })
-      child.on("exit", () => {
-        proc = undefined
-        setState("idle")
-        void deliver()
-      })
+      child.on("exit", finish)
+      timer = setTimeout(() => {
+        toast("Voice helper timed out.", "error")
+        child.kill("SIGKILL")
+      }, timeoutMs)
       setState("recording")
+    }
+
+    const stop = () => {
+      if (!proc) return
+      // SIGINT lets the helper finalize the recording and transcribe it;
+      // SIGKILL is the last resort if it does not exit.
+      setState("transcribing")
+      proc.kill("SIGINT")
+      clearTimer()
+      timer = setTimeout(() => proc?.kill("SIGKILL"), 15_000)
     }
 
     const toggle = () => {
@@ -146,5 +161,10 @@ export default Plugin.define({
       ],
       bindings: ["voice.toggle"],
     }))
+
+    return () => {
+      clearTimer()
+      proc?.kill("SIGKILL")
+    }
   },
 })

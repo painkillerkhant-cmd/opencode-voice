@@ -34,9 +34,11 @@ Useful flags:
 | `--model SIZE` | Whisper size: `tiny`, `base` (default), `small`, ... |
 | `--language CODE` | Force a language (`en`, `my`, ...) instead of auto-detect. |
 | `--max-seconds N` | Hard recording ceiling (default 15). |
-| `--no-gate` | Skip silence detection: always record to `--max-seconds` and let Whisper's VAD trim. Best on noisy mics. |
+| `--no-gate` | Skip VAD endpointing: always record to `--max-seconds` and let Whisper's VAD trim. |
 | `--silence-seconds N` | Silence that ends the recording (default 1.5). |
-| `--silence-threshold RMS` | Disable the automatic room-noise calibration. |
+
+End of speech is detected with Silero VAD (bundled with faster-whisper), so a
+noisy room does not keep the recording alive.
 
 A single `SIGINT` stops the recording and transcribes what was captured (this is
 what the plugin's on/off toggle uses); a second `SIGINT` quits immediately.
