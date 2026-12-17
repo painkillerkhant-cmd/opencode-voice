@@ -1,6 +1,3 @@
-// Example: TUI part of the voice plugin (robot widget + keybind).
-// Save as ~/.config/opencode/cli.json. The server part is configured in
-// opencode.jsonc -- see examples/opencode.jsonc.
 {
   "plugins": [
     {
