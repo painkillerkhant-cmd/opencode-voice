@@ -17,7 +17,7 @@ speak, and your words are transcribed locally and sent as a prompt.
 
 ## Screenshot
 
-<!-- TODO: add assets/screenshot.png once recorded -->
+![Voice input: the robot in the prompt footer, the confirm dialog and the Voice toast](assets/screenshot.png)
 
 ## Requirements
 
