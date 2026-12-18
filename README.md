@@ -111,6 +111,7 @@ See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
 | `timeoutMs` | `120000` | How long to wait for the helper. |
 | `language` | `""` (auto) | Default speech language, e.g. `en` or `my`. |
 | `hotwords` | none | Words or names Whisper tends to mishear (code names, project terms). |
+| `stream` | `false` | TUI: show a live partial transcript while recording (slower). |
 | `speakReplies` | `false` | TUI: read assistant replies aloud automatically. |
 | `wakeWord` | none | Listen for this word while idle, e.g. `friday`. Needs `vosk` and its model (see `helper/README.md`). |
 

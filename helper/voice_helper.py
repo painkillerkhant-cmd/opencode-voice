@@ -33,6 +33,7 @@ import signal
 import struct
 import sys
 import wave
+from functools import lru_cache
 
 import numpy as np
 
@@ -72,6 +73,16 @@ def _request_stop(_signum: int, _frame: object) -> None:
     if _STOP_REQUESTED:
         raise KeyboardInterrupt
     _STOP_REQUESTED = True
+
+
+def _pcm_to_wav(pcm: bytes, sample_rate: int = SAMPLE_RATE) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(CHANNELS)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm)
+    return buf.getvalue()
 
 
 def _wav_to_float(wav_bytes: bytes) -> np.ndarray:
@@ -351,6 +362,8 @@ def record_until_silence(
     startup_silence_seconds: float = STARTUP_SILENCE_SECONDS,
     max_seconds: float = MAX_RECORD_SECONDS,
     gate: bool = True,
+    on_partial=None,
+    partial_interval_seconds: float = 2.0,
 ) -> tuple[bytes, bool, dict]:
     """Record from the default microphone until the speaker stops.
 
@@ -373,6 +386,8 @@ def record_until_silence(
 
     frames: list[bytes] = []
     recent = bytearray()
+    long_window = bytearray()
+    partial_chunks = max(1, int(partial_interval_seconds * chunks_per_second))
     peak = 0.0
     speech_seen = False
     last_speech_at = 0.0
@@ -392,6 +407,12 @@ def record_until_silence(
             data = bytes(raw)
             frames.append(data)
             peak = max(peak, _rms(data))
+            if on_partial is not None:
+                long_window += data
+                if len(long_window) > 6 * sample_rate * 2:
+                    del long_window[: len(long_window) - 6 * sample_rate * 2]
+                if index % partial_chunks == partial_chunks - 1 and index > check_chunks:
+                    on_partial(_pcm_to_wav(bytes(long_window), sample_rate))
             if vad is None:
                 continue
 
@@ -426,6 +447,13 @@ def record_until_silence(
     return buf.getvalue(), speech_seen or not gate, levels
 
 
+@lru_cache(maxsize=2)
+def _whisper(model_size: str):
+    from faster_whisper import WhisperModel
+
+    return WhisperModel(model_size, device="cpu", compute_type="int8")
+
+
 def transcribe(
     wav_bytes: bytes,
     *,
@@ -434,9 +462,7 @@ def transcribe(
     hotwords: str | None = None,
 ) -> dict:
     """Transcribe WAV bytes with faster-whisper (CPU, int8)."""
-    from faster_whisper import WhisperModel
-
-    model = WhisperModel(model_size, device="cpu", compute_type="int8")
+    model = _whisper(model_size)
     extra = {}
     if hotwords:
         extra["hotwords"] = hotwords
@@ -524,6 +550,11 @@ def main(argv: list[str] | None = None) -> int:
         "--voice",
         default="en-US-ChristopherNeural",
         help="edge-tts voice for --speak.",
+    )
+    parser.add_argument(
+        "--stream",
+        action="store_true",
+        help="Emit {\"partial\": ...} lines while recording (live transcript).",
     )
     parser.add_argument(
         "--wake",
@@ -664,11 +695,30 @@ def main(argv: list[str] | None = None) -> int:
                 wav = fh.read()
             has_speech, levels = True, {"source": args.wav}
         else:
+            on_partial = None
+            if args.stream:
+
+                def on_partial(audio: bytes) -> None:
+                    try:
+                        text = transcribe(
+                            audio,
+                            model_size="tiny.en",
+                            language=args.language,
+                        )["text"]
+                    except Exception:
+                        return
+                    if text:
+                        print(
+                            json.dumps({"partial": text}, ensure_ascii=False),
+                            flush=True,
+                        )
+
             wav, has_speech, levels = record_until_silence(
                 silence_seconds=args.silence_seconds,
                 startup_silence_seconds=args.startup_silence_seconds,
                 max_seconds=args.max_seconds,
                 gate=not args.no_gate,
+                on_partial=on_partial,
             )
     except Exception as exc:
         result = {"text": "", "error": f"recording failed: {exc}"}

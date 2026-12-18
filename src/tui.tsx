@@ -17,6 +17,8 @@ interface VoiceOptions {
   wakeWord?: string
   /** Read assistant replies aloud automatically. */
   speakReplies?: boolean
+  /** Show a live partial transcript while recording (slower). */
+  stream?: boolean
 }
 
 type VoiceState = "idle" | "recording" | "transcribing"
@@ -46,6 +48,7 @@ export default Plugin.define({
 
     const [state, setState] = createSignal<VoiceState>("idle")
     const [tick, setTick] = createSignal(0)
+    const [partial, setPartial] = createSignal("")
     let anim: ReturnType<typeof setInterval> | undefined
     let proc: ChildProcess | undefined
     let wakeProc: ChildProcess | undefined
@@ -153,14 +156,33 @@ export default Plugin.define({
       settled = false
       cancelled = false
       const extra: string[] = []
+      setPartial("")
       if (settings.language) extra.push("--language", settings.language)
       if (options.hotwords) extra.push("--hotwords", options.hotwords)
+      if (options.stream) extra.push("--stream")
       const child = spawn(cmd, [...args, ...extra], {
         stdio: ["ignore", "pipe", "pipe"],
       })
       proc = child
+      let lineBuffer = ""
       child.stdout?.on("data", (chunk) => {
-        stdout += String(chunk)
+        const text = String(chunk)
+        stdout += text
+        lineBuffer += text
+        let index = lineBuffer.indexOf("\n")
+        while (index >= 0) {
+          const line = lineBuffer.slice(0, index)
+          lineBuffer = lineBuffer.slice(index + 1)
+          if (line.includes('"partial"')) {
+            try {
+              const parsed = JSON.parse(line) as { partial?: string }
+              if (parsed.partial) setPartial(parsed.partial)
+            } catch {
+              // ignore malformed partial lines
+            }
+          }
+          index = lineBuffer.indexOf("\n")
+        }
       })
       child.stderr?.on("data", (chunk) => {
         stderr += String(chunk)
@@ -338,7 +360,9 @@ export default Plugin.define({
             : ROBOT[state()].face
         const label = () =>
           state() === "recording"
-            ? `listening… ${Math.floor(tick() / 2)}s`
+            ? partial()
+              ? `“${partial().slice(-48)}”`
+              : `listening… ${Math.floor(tick() / 2)}s`
             : ROBOT[state()].label
         return (
           <box onMouseDown={toggle}>

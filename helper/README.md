@@ -58,6 +58,7 @@ Useful flags:
 | `--no-verify` | Do not check the speaker against the voiceprint. |
 | `--speaker-threshold X` | Similarity needed to accept a voice (default 0.3). |
 | `--wav PATH` | Use a WAV file instead of recording (testing). |
+| `--stream` | Emit `{"partial": ...}` lines while recording. |
 | `--speak TEXT` | Read TEXT aloud (edge-tts) and exit. |
 | `--voice NAME` | edge-tts voice for `--speak` (default `en-US-ChristopherNeural`). |
 | `--wake WORD` | Wait for this wake word (Vosk) before recording. |
