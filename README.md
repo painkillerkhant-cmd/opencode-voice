@@ -95,6 +95,7 @@ See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
 - Review the transcript in the confirmation dialog, then send or discard it.
 - `/voice my` (or `en`, `auto`, ...) sets the speech language; it is remembered.
 - Cancel a recording from the command palette: **Voice input (cancel)**.
+- Say the wake word (e.g. "Friday") while idle to start a recording hands-free.
 - Enroll or forget your voice from the command palette: **Voice: enroll my voice**
   / **Voice: forget my voice** (both TUI and desktop app).
 - Or ask the model: *"Use voice_listen and tell me what I said."*
@@ -108,6 +109,7 @@ See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
 | `timeoutMs` | `120000` | How long to wait for the helper. |
 | `language` | `""` (auto) | Default speech language, e.g. `en` or `my`. |
 | `hotwords` | none | Words or names Whisper tends to mishear (code names, project terms). |
+| `wakeWord` | none | Listen for this word while idle, e.g. `friday`. Needs `vosk` and its model (see `helper/README.md`). |
 
 The helper understands `--model` (whisper size), `--language` (`en`, `my`, ...),
 `--silence-seconds`, `--max-seconds`, `--no-gate` and `--no-auto-device`; pass them in

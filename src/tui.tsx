@@ -13,6 +13,8 @@ interface VoiceOptions {
   language?: string
   /** Words or names Whisper tends to mishear. */
   hotwords?: string
+  /** Wake word to listen for while idle (e.g. "friday"). */
+  wakeWord?: string
 }
 
 type VoiceState = "idle" | "recording" | "transcribing"
@@ -44,6 +46,8 @@ export default Plugin.define({
     const [tick, setTick] = createSignal(0)
     let anim: ReturnType<typeof setInterval> | undefined
     let proc: ChildProcess | undefined
+    let wakeProc: ChildProcess | undefined
+    let wakeOut = ""
     let stdout = ""
     let stderr = ""
     let settled = true
@@ -141,6 +145,7 @@ export default Plugin.define({
 
     const start = () => {
       if (state() !== "idle") return
+      stopWake()
       stdout = ""
       stderr = ""
       settled = false
@@ -194,6 +199,47 @@ export default Plugin.define({
     const toggle = () => {
       if (state() === "idle") start()
       else if (state() === "recording") stop()
+    }
+
+    const wakeWord = options.wakeWord
+
+    const stopWake = () => {
+      if (!wakeProc) return
+      wakeProc.kill("SIGTERM")
+      wakeProc = undefined
+    }
+
+    const startWake = () => {
+      if (!wakeWord || wakeProc || proc || state() !== "idle") return
+      wakeOut = ""
+      const child = spawn(
+        cmd,
+        [...args, "--wake", wakeWord, "--wake-seconds", "600"],
+        { stdio: ["ignore", "pipe", "pipe"] },
+      )
+      wakeProc = child
+      child.stdout?.on("data", (chunk) => {
+        wakeOut += String(chunk)
+      })
+      child.on("error", () => {
+        wakeProc = undefined
+      })
+      child.on("exit", () => {
+        wakeProc = undefined
+        let result: { text?: string; error?: string } = {}
+        try {
+          result = JSON.parse(wakeOut.trim().split("\n").at(-1) ?? "{}")
+        } catch {
+          result = {}
+        }
+        if (result.text) {
+          stdout = wakeOut
+          void deliver().finally(() => startWake())
+        } else {
+          if (result.error) toast(String(result.error), "error")
+          startWake()
+        }
+      })
     }
 
     const runHelper = (
@@ -322,9 +368,12 @@ export default Plugin.define({
       bindings: ["voice.toggle"],
     }))
 
+    startWake()
+
     return () => {
       clearTimer()
       stopAnimation()
+      stopWake()
       proc?.kill("SIGKILL")
     }
   },

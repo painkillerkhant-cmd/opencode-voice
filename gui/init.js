@@ -36,6 +36,8 @@ module.exports = plugin.defineWindow((ctx) => {
     const last = Store.Value("last-transcript", "")
     let state = "idle" // idle | recording | transcribing
     let elapsed = 0
+    let wakeHandle = null
+    let wakeOut = ""
 
     const tick = () => {
       task.delay(0.5, () => {
@@ -103,8 +105,45 @@ module.exports = plugin.defineWindow((ctx) => {
       Toast.Success("Voice", result.text)
     }
 
+    const wakeWord = typeof options.wakeWord === "string" ? options.wakeWord : ""
+
+    const stopWake = () => {
+      if (!wakeHandle) return
+      wakeHandle.Kill()
+      wakeHandle = null
+    }
+
+    const startWake = () => {
+      if (!wakeWord || wakeHandle || state !== "idle") return
+      wakeOut = ""
+      const child = Process.Spawn({
+        program,
+        args: [...args, "--wake", wakeWord, "--wake-seconds", "600"],
+      })
+      wakeHandle = child
+      child.Output.Connect((stream, chunk) => {
+        if (String(stream) !== "stderr") wakeOut += chunk
+      })
+      child.Exited.Connect((exit) => {
+        wakeHandle = null
+        let result = {}
+        try {
+          result = JSON.parse(wakeOut.trim().split("\n").pop() || "{}")
+        } catch (_) {
+          result = {}
+        }
+        if (result.text) {
+          stdout = wakeOut
+          finish(exit).then(startWake)
+        } else {
+          startWake()
+        }
+      })
+    }
+
     const start = (id) => {
       if (state !== "idle") return
+      stopWake()
       sessionId = id
       stdout = ""
       stderr = ""
@@ -255,6 +294,7 @@ module.exports = plugin.defineWindow((ctx) => {
       },
     })
 
+    startWake()
     log("GUI voice ready")
   } catch (error) {
     log("setup failed:", String((error && error.stack) || error))

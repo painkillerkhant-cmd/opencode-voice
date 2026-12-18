@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import re
 import signal
 import struct
@@ -230,6 +231,61 @@ def _trim_to_speech(wav_bytes: bytes, model) -> bytes:
     return buf.getvalue()
 
 
+def _wake_listen(
+    word: str,
+    max_seconds: float,
+    wav_path: str | None = None,
+) -> bool:
+    """Listen until the wake word is heard (Vosk keyword spotting)."""
+    import json as _json
+    import time
+    from pathlib import Path
+
+    from vosk import KaldiRecognizer, Model
+
+    model_dir = Path(
+        os.environ.get(
+            "VOSK_MODEL_DIR", Path.home() / ".config" / "opencode-voice" / "vosk-en"
+        )
+    )
+    recognizer = KaldiRecognizer(Model(str(model_dir)), SAMPLE_RATE)
+    wanted = word.lower()
+
+    def heard(text: str) -> bool:
+        return wanted in text.lower()
+
+    if wav_path:
+        with wave.open(wav_path, "rb") as wf:
+            data = wf.readframes(wf.getnframes())
+        for offset in range(0, len(data), CHUNK * 2):
+            chunk = data[offset : offset + CHUNK * 2]
+            if recognizer.AcceptWaveform(chunk):
+                if heard(_json.loads(recognizer.Result()).get("text", "")):
+                    return True
+            elif heard(_json.loads(recognizer.PartialResult()).get("partial", "")):
+                return True
+        return heard(_json.loads(recognizer.FinalResult()).get("text", ""))
+
+    import sounddevice as sd
+
+    deadline = time.monotonic() + max_seconds
+    with sd.RawInputStream(
+        samplerate=SAMPLE_RATE,
+        channels=CHANNELS,
+        dtype="int16",
+        blocksize=CHUNK,
+    ) as stream:
+        while time.monotonic() < deadline and not _STOP_REQUESTED:
+            raw, _ = stream.read(CHUNK)
+            if recognizer.AcceptWaveform(bytes(raw)):
+                text = _json.loads(recognizer.Result()).get("text", "")
+            else:
+                text = _json.loads(recognizer.PartialResult()).get("partial", "")
+            if heard(text):
+                return True
+    return False
+
+
 def _vad_model():
     """Load the Silero VAD model that ships with faster-whisper."""
     from faster_whisper.vad import get_vad_model
@@ -420,6 +476,18 @@ def main(argv: list[str] | None = None) -> int:
         help="Keep filler words and original casing.",
     )
     parser.add_argument(
+        "--wake",
+        metavar="WORD",
+        default=None,
+        help="Wait for this wake word before recording.",
+    )
+    parser.add_argument(
+        "--wake-seconds",
+        type=float,
+        default=120.0,
+        help="How long to listen for the wake word before giving up.",
+    )
+    parser.add_argument(
         "--wav",
         default=None,
         metavar="PATH",
@@ -517,6 +585,18 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"enrolled": True, "clips": len(clips)}))
         return 0
 
+    if args.wake:
+        try:
+            heard = _wake_listen(args.wake, args.wake_seconds, args.wav)
+        except Exception as exc:
+            print(json.dumps({"wake": False, "error": f"wake listener failed: {exc}"}))
+            return 0
+        if not heard:
+            print(json.dumps({"wake": False}))
+            return 0
+        # The file we listened to is not the command; record it from the mic.
+        args.wav = None
+
     device_info = None
     if not args.no_auto_device and not args.wav:
         device_info = _auto_select_input()
@@ -581,6 +661,9 @@ def main(argv: list[str] | None = None) -> int:
                         result["speaker_score"] = round(speaker, 2)
                 except Exception as exc:
                     result = {"text": "", "error": f"transcription failed: {exc}"}
+
+    if args.wake:
+        result["wake"] = True
 
     if args.print_text:
         if result.get("text"):

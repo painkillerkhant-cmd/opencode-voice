@@ -10,6 +10,16 @@ uv pip install --python .venv-voice/bin/python \
     faster-whisper sounddevice soundfile numpy "av>=11,<19"
 sudo apt install libportaudio2   # Debian/Ubuntu
 
+Wake word listening additionally needs Vosk and its English model:
+
+```bash
+uv pip install --python .venv-voice/bin/python vosk
+mkdir -p ~/.config/opencode-voice
+curl -L -o /tmp/vosk-en.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+unzip -d ~/.config/opencode-voice /tmp/vosk-en.zip
+mv ~/.config/opencode-voice/vosk-model-small-en-us-0.15 ~/.config/opencode-voice/vosk-en
+```
+
 # try it
 .venv-voice/bin/python voice_helper.py --print
 ```
@@ -42,6 +52,8 @@ Useful flags:
 | `--no-verify` | Do not check the speaker against the voiceprint. |
 | `--speaker-threshold X` | Similarity needed to accept a voice (default 0.3). |
 | `--wav PATH` | Use a WAV file instead of recording (testing). |
+| `--wake WORD` | Wait for this wake word (Vosk) before recording. |
+| `--wake-seconds N` | How long to listen for it (default 120). |
 | `--silence-seconds N` | Silence that ends the recording (default 1.5). |
 
 On Linux with PipeWire the helper probes every input port of the default
