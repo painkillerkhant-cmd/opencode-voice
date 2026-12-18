@@ -9,6 +9,10 @@ interface VoiceOptions {
   sttCommand?: string[]
   /** How long to wait for the helper before giving up. */
   timeoutMs?: number
+  /** Default speech language (en, my, ...). Empty means auto-detect. */
+  language?: string
+  /** Words or names Whisper tends to mishear. */
+  hotwords?: string
 }
 
 type VoiceState = "idle" | "recording" | "transcribing"
@@ -19,6 +23,8 @@ const ROBOT: Record<VoiceState, { face: string; label: string }> = {
   transcribing: { face: "[◉~◉]", label: "transcribing…" },
 }
 
+const LANGUAGE_PATTERN = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/
+
 export default Plugin.define({
   id: "voice.tui",
   setup(context) {
@@ -28,11 +34,16 @@ export default Plugin.define({
     const [cmd, ...args] = sttCommand
     const timeoutMs = options.timeoutMs ?? 120_000
 
+    const [settings, updateSettings] = context.storage.store("voice-settings", {
+      initial: { language: options.language ?? "" },
+    })
+
     const [state, setState] = createSignal<VoiceState>("idle")
     let proc: ChildProcess | undefined
     let stdout = ""
     let stderr = ""
     let settled = true
+    let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
 
     const toast = (
@@ -47,9 +58,17 @@ export default Plugin.define({
 
     const deliver = async () => {
       const line = stdout.trim().split("\n").at(-1) ?? "{}"
-      let result: { text?: string; error?: string; levels?: { vad_max?: number; peak?: number } }
+      let result: {
+        text?: string
+        error?: string
+        levels?: { vad_max?: number; peak?: number }
+      }
       try {
-        result = JSON.parse(line) as { text?: string; error?: string; levels?: { vad_max?: number; peak?: number } }
+        result = JSON.parse(line) as {
+          text?: string
+          error?: string
+          levels?: { vad_max?: number; peak?: number }
+        }
       } catch {
         result = { error: stderr.trim() || "invalid helper output" }
       }
@@ -98,6 +117,10 @@ export default Plugin.define({
       proc = undefined
       clearTimer()
       setState("idle")
+      if (cancelled) {
+        cancelled = false
+        return
+      }
       void deliver()
     }
 
@@ -106,7 +129,13 @@ export default Plugin.define({
       stdout = ""
       stderr = ""
       settled = false
-      const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] })
+      cancelled = false
+      const extra: string[] = []
+      if (settings.language) extra.push("--language", settings.language)
+      if (options.hotwords) extra.push("--hotwords", options.hotwords)
+      const child = spawn(cmd, [...args, ...extra], {
+        stdio: ["ignore", "pipe", "pipe"],
+      })
       proc = child
       child.stdout?.on("data", (chunk) => {
         stdout += String(chunk)
@@ -140,9 +169,39 @@ export default Plugin.define({
       timer = setTimeout(() => proc?.kill("SIGKILL"), 15_000)
     }
 
+    const cancel = () => {
+      if (!proc) return
+      cancelled = true
+      proc.kill("SIGKILL")
+    }
+
     const toggle = () => {
       if (state() === "idle") start()
       else if (state() === "recording") stop()
+    }
+
+    // `/voice` toggles; `/voice my` (or en, auto, ...) picks the language.
+    const runVoice = async (input?: string) => {
+      const arg = (input ?? "").trim()
+      if (!arg) {
+        toggle()
+        return
+      }
+      if (arg === "auto") {
+        await updateSettings((draft) => {
+          draft.language = ""
+        })
+        toast("Language: auto-detect", "success")
+        return
+      }
+      if (!LANGUAGE_PATTERN.test(arg)) {
+        toast(`Unknown language: ${arg}`, "warning")
+        return
+      }
+      await updateSettings((draft) => {
+        draft.language = arg
+      })
+      toast(`Language: ${arg}`, "success")
     }
 
     context.ui.slot({
@@ -169,8 +228,15 @@ export default Plugin.define({
           group: "Voice",
           bind: options.bind ?? "<leader>v",
           palette: true,
-          slash: { name: "voice" },
-          run: toggle,
+          slash: { name: "voice", arguments: true },
+          run: runVoice,
+        },
+        {
+          id: "voice.cancel",
+          title: "Voice input (cancel)",
+          group: "Voice",
+          palette: true,
+          run: cancel,
         },
       ],
       bindings: ["voice.toggle"],

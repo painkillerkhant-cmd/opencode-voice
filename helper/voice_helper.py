@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import re
 import signal
 import struct
 import sys
@@ -63,6 +64,18 @@ def _rms(data: bytes) -> float:
         return 0.0
     shorts = struct.unpack(f"{n}h", data[: n * 2])
     return (sum(s * s for s in shorts) / n) ** 0.5
+
+
+_FILLERS = re.compile(r"\b(?:um+|uh+|erm+|hmm+|ah+)\b[,\s]*", re.IGNORECASE)
+
+
+def clean_text(text: str) -> str:
+    """Drop filler words and tidy up the transcript."""
+    text = _FILLERS.sub("", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if text:
+        text = text[0].upper() + text[1:]
+    return text
 
 
 def _vad_model():
@@ -171,17 +184,22 @@ def transcribe(
     *,
     model_size: str = "base",
     language: str | None = None,
+    hotwords: str | None = None,
 ) -> dict:
     """Transcribe WAV bytes with faster-whisper (CPU, int8)."""
     from faster_whisper import WhisperModel
 
     model = WhisperModel(model_size, device="cpu", compute_type="int8")
+    extra = {}
+    if hotwords:
+        extra["hotwords"] = hotwords
     try:
         segments, info = model.transcribe(
             io.BytesIO(wav_bytes),
             language=language,
             beam_size=1,
             vad_filter=True,
+            **extra,
         )
     except Exception:
         # VAD needs onnxruntime; fall back to plain decoding if it fails.
@@ -189,6 +207,7 @@ def transcribe(
             io.BytesIO(wav_bytes),
             language=language,
             beam_size=1,
+            **extra,
         )
     text = "".join(segment.text for segment in segments).strip()
     return {"text": text, "language": getattr(info, "language", None)}
@@ -238,6 +257,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Hard recording ceiling.",
     )
     parser.add_argument(
+        "--hotwords",
+        default=None,
+        help="Words or names Whisper tends to mishear (comma or space separated).",
+    )
+    parser.add_argument(
+        "--no-clean",
+        action="store_true",
+        help="Keep filler words and original casing.",
+    )
+    parser.add_argument(
         "--save-wav",
         default=None,
         metavar="PATH",
@@ -276,7 +305,10 @@ def main(argv: list[str] | None = None) -> int:
                     wav,
                     model_size=args.model,
                     language=args.language,
+                    hotwords=args.hotwords,
                 )
+                if not args.no_clean and result.get("text"):
+                    result["text"] = clean_text(result["text"])
             except Exception as exc:
                 result = {"text": "", "error": f"transcription failed: {exc}"}
 

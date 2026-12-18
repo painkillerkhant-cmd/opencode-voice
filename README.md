@@ -89,6 +89,8 @@ See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
 - **Click the robot** in the prompt footer, or press **`<leader>v`**, to start
   recording. Click/press again to stop and transcribe.
 - Review the transcript in the confirmation dialog, then send or discard it.
+- `/voice my` (or `en`, `auto`, ...) sets the speech language; it is remembered.
+- Cancel a recording from the command palette: **Voice input (cancel)**.
 - Or ask the model: *"Use voice_listen and tell me what I said."*
 
 ## Options
@@ -98,6 +100,8 @@ See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
 | `bind` | `<leader>v` | Keybind for the voice toggle. |
 | `sttCommand` | (required) | Command that records and prints `{"text": "...", "error"?: "..."}` as JSON. |
 | `timeoutMs` | `120000` | How long to wait for the helper. |
+| `language` | `""` (auto) | Default speech language, e.g. `en` or `my`. |
+| `hotwords` | none | Words or names Whisper tends to mishear (code names, project terms). |
 
 The helper understands `--model` (whisper size), `--language` (`en`, `my`, ...),
 `--silence-seconds`, `--max-seconds` and `--no-gate`; pass them in
@@ -113,8 +117,10 @@ pill above the composer.
 - When the helper returns text, it is inserted into the composer (not sent),
   so you can edit it before pressing enter.
 - Enable it once in **Settings > Extensions > Plugins** and approve the
-  `process` and `microphone` capabilities. It reads the same `sttCommand`
-  options from the `opencode.jsonc` entry.
+  `process`, `microphone` and `server-write` capabilities. It reads the same
+  `sttCommand` options from the `opencode.jsonc` entry.
+- The pill menu also cycles the language (en → my → auto), toggles
+  **auto-send** (send instead of inserting), and re-inserts recent transcripts.
 
 ## Troubleshooting
 
@@ -124,7 +130,7 @@ pill above the composer.
 | No microphone found | Install PortAudio and check the mic with `arecord -l`. |
 | Slow first transcription | Normal: the Whisper model (~140 MB for `base`) downloads once. |
 | Transcript keeps cutting off | Raise `--silence-seconds`, or use `--no-gate` to record to `--max-seconds` and let Whisper's VAD trim. |
-| Wrong words | Try `--model small` or `--language en`, and speak closer to the mic. |
+| Wrong words | Try `--model small` or `--language en`, and speak closer to the mic. Add `--hotwords "MyProject, functionName"` for names it misses. |
 | Desktop: `ignoring invalid ./gui-experimental export` (Cannot find package) | The GUI loader imports the package by name. From the repo root: `mkdir -p node_modules && ln -sfn ../.. node_modules/opencode-voice`, then restart the app. |
 | `Send` seems to do nothing | The prompt is delivered to the session named in the dialog; from Home the plugin creates a session and opens it. If no session opens, read the toast (it carries the error) and check the newest session in the list. |
 
