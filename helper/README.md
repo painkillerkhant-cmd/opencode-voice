@@ -35,7 +35,12 @@ Useful flags:
 | `--language CODE` | Force a language (`en`, `my`, ...) instead of auto-detect. |
 | `--max-seconds N` | Hard recording ceiling (default 15). |
 | `--no-gate` | Skip VAD endpointing: always record to `--max-seconds` and let Whisper's VAD trim. |
+| `--no-auto-device` | Do not probe input ports before recording. |
 | `--silence-seconds N` | Silence that ends the recording (default 1.5). |
+
+On Linux with PipeWire the helper probes every input port of the default
+source (headset mic, internal mic, ...) and keeps the cleanest one, so a
+plugged headphone without a working mic does not break recording.
 
 End of speech is detected with Silero VAD (bundled with faster-whisper), so a
 noisy room does not keep the recording alive.

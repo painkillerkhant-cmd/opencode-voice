@@ -50,6 +50,17 @@ MAX_RECORD_SECONDS = 15.0
 _STOP_REQUESTED = False
 
 
+def _watch_stdin() -> None:
+    """Treat a line on stdin as the stop request (the plugin's toggle off)."""
+    global _STOP_REQUESTED
+    try:
+        for _line in sys.stdin:
+            _STOP_REQUESTED = True
+            break
+    except Exception:
+        pass
+
+
 def _request_stop(_signum: int, _frame: object) -> None:
     global _STOP_REQUESTED
     if _STOP_REQUESTED:
@@ -76,6 +87,111 @@ def clean_text(text: str) -> str:
     if text:
         text = text[0].upper() + text[1:]
     return text
+
+
+def _capture(device=None, seconds: float = 0.25) -> np.ndarray:
+    """Record a short sample from an input device (None = default)."""
+    import sounddevice as sd
+
+    frames = []
+    with sd.RawInputStream(
+        samplerate=SAMPLE_RATE,
+        channels=CHANNELS,
+        dtype="int16",
+        blocksize=CHUNK,
+        device=device,
+    ) as stream:
+        for _ in range(max(1, int(seconds * SAMPLE_RATE / CHUNK))):
+            raw, _ = stream.read(CHUNK)
+            frames.append(np.frombuffer(bytes(raw), dtype=np.int16))
+    return np.concatenate(frames) if frames else np.array([], dtype=np.int16)
+
+
+def _badness(samples: np.ndarray) -> float:
+    """How unusable an input is: clipping and DC offset are worst, silence next."""
+    if samples.size == 0:
+        return 10.0
+    values = samples.astype(np.float64)
+    saturated = float((np.abs(values) >= 32760).mean())
+    dc = abs(float(values.mean())) / 32768.0
+    rms = float(np.sqrt((values * values).mean()))
+    quiet = 1.0 if rms < 80 else 0.0
+    return saturated * 4 + dc * 2 + quiet
+
+
+def _source_ports(source: str) -> list[str]:
+    """Input port names of a PipeWire source, e.g. headset and internal mic."""
+    import subprocess
+
+    listing = subprocess.check_output(["pactl", "list", "sources"], text=True)
+    ports: list[str] = []
+    in_source = False
+    in_ports = False
+    for line in listing.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("Name: "):
+            in_source = stripped == f"Name: {source}"
+            in_ports = False
+        elif in_source and stripped == "Ports:":
+            in_ports = True
+        elif in_ports:
+            match = re.match(r"^\t\t(analog-input-[\w-]+):", line)
+            if match:
+                ports.append(match.group(1))
+            elif stripped.startswith("Active Port:"):
+                in_ports = False
+    return ports
+
+
+def _auto_select_input() -> dict | None:
+    """Probe every input port of the default source and keep the cleanest one.
+
+    Linux + PipeWire only. Returns {"port", "badness"} or None when the
+    platform cannot be probed.
+    """
+    import shutil
+    import subprocess
+
+    if shutil.which("pactl") is None:
+        return None
+    try:
+        source = subprocess.check_output(["pactl", "get-default-source"], text=True).strip()
+        ports = _source_ports(source)
+        if not source or len(ports) < 2:
+            return None
+        current = subprocess.check_output(
+            ["pactl", "list", "sources"], text=True
+        )
+        active = re.search(
+            re.escape(source) + r".*?Active Port: (analog-input-[\w-]+)",
+            current,
+            re.DOTALL,
+        )
+        current_port = active.group(1) if active else None
+        # If the active input already looks clean, leave it alone: switching
+        # ports back and forth would glitch every recording.
+        if current_port and _badness(_capture(seconds=0.2)) < 0.5:
+            return {"port": current_port, "badness": 0.0}
+        best, best_score = None, None
+        for port in ports:
+            subprocess.check_call(
+                ["pactl", "set-source-port", source, port],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            score = _badness(_capture(seconds=0.25))
+            if best_score is None or score < best_score:
+                best, best_score = port, score
+        if best is None:
+            return None
+        subprocess.check_call(
+            ["pactl", "set-source-port", source, best],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return {"port": best, "badness": round(best_score or 0, 2)}
+    except Exception:
+        return None
 
 
 def _vad_model():
@@ -267,6 +383,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Keep filler words and original casing.",
     )
     parser.add_argument(
+        "--no-auto-device",
+        action="store_true",
+        help="Do not probe input ports (headset vs internal mic) before recording.",
+    )
+    parser.add_argument(
+        "--stop-on-stdin",
+        action="store_true",
+        help="Stop recording when a line arrives on stdin (used by the GUI plugin).",
+    )
+    parser.add_argument(
         "--save-wav",
         default=None,
         metavar="PATH",
@@ -284,6 +410,14 @@ def main(argv: list[str] | None = None) -> int:
     # a second SIGINT quits immediately.
     signal.signal(signal.SIGINT, _request_stop)
     signal.signal(signal.SIGTERM, _request_stop)
+    if args.stop_on_stdin:
+        import threading
+
+        threading.Thread(target=_watch_stdin, daemon=True).start()
+
+    device_info = None
+    if not args.no_auto_device:
+        device_info = _auto_select_input()
 
     try:
         wav, has_speech, levels = record_until_silence(
@@ -298,6 +432,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.save_wav:
             with open(args.save_wav, "wb") as fh:
                 fh.write(wav)
+        if device_info:
+            levels["input_port"] = device_info["port"]
         if not has_speech:
             result = {"text": "", "error": "no speech detected", "levels": levels}
         else:

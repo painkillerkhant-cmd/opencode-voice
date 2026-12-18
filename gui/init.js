@@ -34,7 +34,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const autoSend = Store.Value("auto-send", options.autoSend === true)
     const history = Store.Value("history", [])
     const last = Store.Value("last-transcript", "")
-    let state = "idle" // idle | recording
+    let state = "idle" // idle | recording | transcribing
     let handle = null
     let sessionId = null
     let stdout = ""
@@ -63,10 +63,6 @@ module.exports = plugin.defineWindow((ctx) => {
     const finish = async (exit) => {
       handle = null
       setState("idle")
-      if (exit && (exit.killed || exit.timedOut)) {
-        Toast.Info("Voice", exit.timedOut ? "Timed out." : "Cancelled.")
-        return
-      }
       const line = stdout.trim().split("\n").pop() || "{}"
       let result = {}
       try {
@@ -75,7 +71,9 @@ module.exports = plugin.defineWindow((ctx) => {
         result = { error: stderr.trim() || "invalid helper output" }
       }
       if (!result.text) {
-        Toast.Info("Voice", result.error || "No speech detected.")
+        if (exit && exit.timedOut) Toast.Info("Voice", "Timed out.")
+        else if (exit && exit.killed && !result.error) Toast.Info("Voice", "Cancelled.")
+        else Toast.Info("Voice", result.error || "No speech detected.")
         return
       }
       pushHistory(result.text)
@@ -105,7 +103,8 @@ module.exports = plugin.defineWindow((ctx) => {
       if (options.hotwords) extra.push("--hotwords", String(options.hotwords))
       handle = Process.Spawn({
         program,
-        args: [...args, ...extra],
+        args: [...args, "--stop-on-stdin", ...extra],
+        keepStdin: true,
         timeout: Math.ceil(timeoutMs / 1000),
       })
       handle.Output.Connect((stream, chunk) => {
@@ -119,7 +118,10 @@ module.exports = plugin.defineWindow((ctx) => {
     }
 
     const stop = () => {
-      if (handle && handle.Running()) handle.Kill()
+      if (!handle || !handle.Running()) return
+      // Ask the helper to finish and transcribe; it exits by itself.
+      setState("transcribing")
+      if (!handle.Write("stop\n")) handle.Kill()
     }
 
     const toggle = (id) => {
@@ -174,9 +176,10 @@ module.exports = plugin.defineWindow((ctx) => {
       order: 10,
       show: () => {
         changed.Version()
-        const recording = state === "recording"
+        const face =
+          state === "recording" ? "[◉o◉]" : state === "transcribing" ? "[◉~◉]" : "[◉_◉]"
         return {
-          label: `${recording ? "[◉o◉]" : "[◉_◉]"} voice`,
+          label: `${face} voice`,
           title: "Voice input",
         }
       },

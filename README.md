@@ -6,6 +6,8 @@ speak, and your words are transcribed locally and sent as a prompt.
 - **Local speech-to-text** with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) -- no audio leaves your machine.
 - **Robot widget** in the prompt footer: `[◉_◉] voice` → `[◉o◉] listening…` → `[◉~◉] transcribing…`
 - **Click or keybind** to toggle recording on and off.
+- **Automatic input selection** (Linux/PipeWire): it probes the input ports and keeps
+  the cleanest one (headset vs internal mic).
 - **Model-callable tool**: the agent can call `voice_listen` when it needs to hear you.
 - **Desktop GUI part** (`gui/`): a robot pill above the composer in OpenCode Desktop -- click to listen, and the transcript is inserted into your prompt.
 
@@ -104,7 +106,7 @@ See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
 | `hotwords` | none | Words or names Whisper tends to mishear (code names, project terms). |
 
 The helper understands `--model` (whisper size), `--language` (`en`, `my`, ...),
-`--silence-seconds`, `--max-seconds` and `--no-gate`; pass them in
+`--silence-seconds`, `--max-seconds`, `--no-gate` and `--no-auto-device`; pass them in
 `sttCommand` to tune accuracy and speed.
 
 ## Desktop app (GUI part)
