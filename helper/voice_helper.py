@@ -664,6 +664,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.wake:
         result["wake"] = True
+        if result.get("text"):
+            # Drop the wake word itself from the start of the command.
+            stripped = re.sub(
+                rf"^\s*{re.escape(args.wake)}[\s,.!?]*",
+                "",
+                result["text"],
+                flags=re.IGNORECASE,
+            ).strip()
+            if stripped:
+                result["text"] = stripped
 
     if args.print_text:
         if result.get("text"):
