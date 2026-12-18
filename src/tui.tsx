@@ -22,6 +22,8 @@ const ROBOT: Record<VoiceState, { face: string; label: string }> = {
   recording: { face: "[◉o◉]", label: "listening…" },
   transcribing: { face: "[◉~◉]", label: "transcribing…" },
 }
+// Mouth frames cycled while recording, so the robot looks alive.
+const TALKING = ["[◉o◉]", "[◉O◉]", "[◉0◉]", "[◉O◉]"]
 
 const LANGUAGE_PATTERN = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/
 
@@ -39,6 +41,8 @@ export default Plugin.define({
     })
 
     const [state, setState] = createSignal<VoiceState>("idle")
+    const [tick, setTick] = createSignal(0)
+    let anim: ReturnType<typeof setInterval> | undefined
     let proc: ChildProcess | undefined
     let stdout = ""
     let stderr = ""
@@ -116,12 +120,23 @@ export default Plugin.define({
       settled = true
       proc = undefined
       clearTimer()
+      stopAnimation()
       setState("idle")
       if (cancelled) {
         cancelled = false
         return
       }
       void deliver()
+    }
+
+    const startAnimation = () => {
+      setTick(0)
+      anim = setInterval(() => setTick((value) => value + 1), 500)
+    }
+
+    const stopAnimation = () => {
+      if (anim) clearInterval(anim)
+      anim = undefined
     }
 
     const start = () => {
@@ -156,6 +171,7 @@ export default Plugin.define({
         toast("Voice helper timed out.", "error")
         child.kill("SIGKILL")
       }, timeoutMs)
+      startAnimation()
       setState("recording")
     }
 
@@ -235,11 +251,18 @@ export default Plugin.define({
     context.ui.slot({
       append: "prompt.footer.status",
       render: () => {
-        const robot = () => ROBOT[state()]
+        const face = () =>
+          state() === "recording"
+            ? TALKING[tick() % TALKING.length]
+            : ROBOT[state()].face
+        const label = () =>
+          state() === "recording"
+            ? `listening… ${Math.floor(tick() / 2)}s`
+            : ROBOT[state()].label
         return (
           <box onMouseDown={toggle}>
             <text>
-              {robot().face} {robot().label}
+              {face()} {label()}
             </text>
           </box>
         )
@@ -301,6 +324,7 @@ export default Plugin.define({
 
     return () => {
       clearTimer()
+      stopAnimation()
       proc?.kill("SIGKILL")
     }
   },

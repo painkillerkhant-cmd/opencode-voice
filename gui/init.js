@@ -35,6 +35,16 @@ module.exports = plugin.defineWindow((ctx) => {
     const history = Store.Value("history", [])
     const last = Store.Value("last-transcript", "")
     let state = "idle" // idle | recording | transcribing
+    let elapsed = 0
+
+    const tick = () => {
+      task.delay(0.5, () => {
+        if (state !== "recording") return
+        elapsed += 1
+        changed.Fire()
+        tick()
+      })
+    }
     let handle = null
     let sessionId = null
     let stdout = ""
@@ -114,6 +124,8 @@ module.exports = plugin.defineWindow((ctx) => {
       handle.Exited.Connect((exit) => {
         finish(exit)
       })
+      elapsed = 0
+      tick()
       setState("recording")
     }
 
@@ -221,7 +233,13 @@ module.exports = plugin.defineWindow((ctx) => {
       show: () => {
         changed.Version()
         const face =
-          state === "recording" ? "[◉o◉]" : state === "transcribing" ? "[◉~◉]" : "[◉_◉]"
+          state === "recording"
+            ? elapsed % 2
+              ? "[◉O◉]"
+              : "[◉o◉]"
+            : state === "transcribing"
+              ? "[◉~◉]"
+              : "[◉_◉]"
         return {
           label: `${face} voice`,
           title: "Voice input",
