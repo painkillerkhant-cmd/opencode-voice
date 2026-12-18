@@ -10,6 +10,12 @@ uv pip install --python .venv-voice/bin/python \
     faster-whisper sounddevice soundfile numpy "av>=11,<19"
 sudo apt install libportaudio2   # Debian/Ubuntu
 
+`--speak` needs `edge-tts` (internet for the Microsoft voices):
+
+```bash
+uv pip install --python .venv-voice/bin/python edge-tts
+```
+
 Wake word listening additionally needs Vosk and its English model:
 
 ```bash
@@ -52,6 +58,8 @@ Useful flags:
 | `--no-verify` | Do not check the speaker against the voiceprint. |
 | `--speaker-threshold X` | Similarity needed to accept a voice (default 0.3). |
 | `--wav PATH` | Use a WAV file instead of recording (testing). |
+| `--speak TEXT` | Read TEXT aloud (edge-tts) and exit. |
+| `--voice NAME` | edge-tts voice for `--speak` (default `en-US-ChristopherNeural`). |
 | `--wake WORD` | Wait for this wake word (Vosk) before recording. |
 | `--wake-seconds N` | How long to listen for it (default 120). |
 | `--silence-seconds N` | Silence that ends the recording (default 1.5). |

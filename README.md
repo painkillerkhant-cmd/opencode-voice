@@ -4,6 +4,8 @@ Voice input for [OpenCode](https://opencode.ai): press a key (or click the robot
 speak, and your words are transcribed locally and sent as a prompt.
 
 - **Local speech-to-text** with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) -- no audio leaves your machine.
+- **Spoken replies**: reads the assistant's last reply aloud
+  (command **Voice: speak last reply**; TUI option `speakReplies` does it automatically).
 - **Robot widget** in the prompt footer: `[◉_◉] voice` → `[◉o◉] listening…` → `[◉~◉] transcribing…`
 - **Click or keybind** to toggle recording on and off.
 - **Personal voice ID**: enroll your voice once and only your voice is accepted --
@@ -109,6 +111,7 @@ See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
 | `timeoutMs` | `120000` | How long to wait for the helper. |
 | `language` | `""` (auto) | Default speech language, e.g. `en` or `my`. |
 | `hotwords` | none | Words or names Whisper tends to mishear (code names, project terms). |
+| `speakReplies` | `false` | TUI: read assistant replies aloud automatically. |
 | `wakeWord` | none | Listen for this word while idle, e.g. `friday`. Needs `vosk` and its model (see `helper/README.md`). |
 
 The helper understands `--model` (whisper size), `--language` (`en`, `my`, ...),

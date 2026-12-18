@@ -207,6 +207,45 @@ def _auto_select_input() -> dict | None:
         return None
 
 
+def _play_encoded(data: bytes) -> None:
+    """Decode encoded audio (mp3/...) and play it on the default output."""
+    import av
+    import sounddevice as sd
+
+    container = av.open(io.BytesIO(data))
+    stream = container.streams.audio[0]
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=SAMPLE_RATE)
+    pcm = bytearray()
+    for frame in container.decode(stream):
+        for out in resampler.resample(frame):
+            pcm += out.to_ndarray().tobytes()
+    for out in resampler.resample(None):
+        pcm += out.to_ndarray().tobytes()
+    samples = np.frombuffer(bytes(pcm), dtype=np.int16)
+    sd.play(samples, SAMPLE_RATE)
+    sd.wait()
+
+
+def speak(text: str, voice: str = "en-US-ChristopherNeural") -> dict:
+    """Synthesize text with edge-tts and play it locally."""
+    import asyncio
+
+    import edge_tts
+
+    async def synthesize() -> bytes:
+        data = bytearray()
+        async for chunk in edge_tts.Communicate(text, voice).stream():
+            if chunk["type"] == "audio":
+                data += chunk["data"]
+        return bytes(data)
+
+    audio = asyncio.run(synthesize())
+    if not audio:
+        raise RuntimeError("no audio returned")
+    _play_encoded(audio)
+    return {"spoken": True, "chars": len(text)}
+
+
 def _trim_to_speech(wav_bytes: bytes, model) -> bytes:
     """Cut leading/trailing silence so Whisper does not hallucinate on it."""
     with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
@@ -476,6 +515,17 @@ def main(argv: list[str] | None = None) -> int:
         help="Keep filler words and original casing.",
     )
     parser.add_argument(
+        "--speak",
+        metavar="TEXT",
+        default=None,
+        help="Speak TEXT aloud and exit.",
+    )
+    parser.add_argument(
+        "--voice",
+        default="en-US-ChristopherNeural",
+        help="edge-tts voice for --speak.",
+    )
+    parser.add_argument(
         "--wake",
         metavar="WORD",
         default=None,
@@ -552,6 +602,13 @@ def main(argv: list[str] | None = None) -> int:
         import threading
 
         threading.Thread(target=_watch_stdin, daemon=True).start()
+
+    if args.speak:
+        try:
+            print(json.dumps(speak(args.speak, args.voice)))
+        except Exception as exc:
+            print(json.dumps({"spoken": False, "error": f"tts failed: {exc}"}))
+        return 0
 
     if args.forget_voice:
         print(json.dumps({"forgotten": voice_id.forget()}))

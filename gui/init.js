@@ -17,6 +17,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const Toast = ctx.GetService("Toast")
     const Store = ctx.GetService("Store")
     const Server = ctx.GetService("Server")
+    const Sessions = ctx.GetService("Sessions")
 
     const options = ctx.options || {}
     const sttCommand = Array.isArray(options.sttCommand) ? options.sttCommand : []
@@ -249,6 +250,35 @@ module.exports = plugin.defineWindow((ctx) => {
             ? Toast.Success("Voice", "Voiceprint deleted")
             : Toast.Info("Voice", "No voiceprint saved"),
         ),
+    })
+
+    ctx.AddCommand({
+      id: "speak-last",
+      title: "Voice: speak last reply",
+      run: async () => {
+        const session = Sessions.Routed()
+        if (!session || !session.id) {
+          Toast.Info("Voice", "Open a session first.")
+          return
+        }
+        const response = await Server.RequestAsync(
+          "GET",
+          `/api/session/${session.id}/message`,
+        )
+        const payload = response && response.json ? response.json : []
+        const items = Array.isArray(payload) ? payload : payload.data || []
+        const assistant = [...items].reverse().find((m) => m.type === "assistant")
+        const text = ((assistant && assistant.content) || [])
+          .filter((part) => part.type === "text" && part.text)
+          .map((part) => part.text)
+          .join(" ")
+          .trim()
+        if (!text) {
+          Toast.Info("Voice", "No reply to read yet.")
+          return
+        }
+        Process.Spawn({ program, args: [...args, "--speak", text] })
+      },
     })
 
     ctx.AddCommand({

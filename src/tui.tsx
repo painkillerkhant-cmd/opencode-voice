@@ -15,6 +15,8 @@ interface VoiceOptions {
   hotwords?: string
   /** Wake word to listen for while idle (e.g. "friday"). */
   wakeWord?: string
+  /** Read assistant replies aloud automatically. */
+  speakReplies?: boolean
 }
 
 type VoiceState = "idle" | "recording" | "transcribing"
@@ -270,6 +272,39 @@ export default Plugin.define({
       })
     }
 
+    let lastSpoken = ""
+
+    const speakLast = () => {
+      const current = context.ui.router.current() as
+        | { type?: string; sessionID?: string }
+        | undefined
+      const sessionID = current?.sessionID
+      if (!sessionID) {
+        toast("Open a session first.", "warning")
+        return
+      }
+      const messages = context.data.session.message.list(sessionID)
+      const assistant = [...messages].reverse().find((m) => m.type === "assistant") as
+        | { id?: string; content?: Array<{ type?: string; text?: string }> }
+        | undefined
+      const text = (assistant?.content ?? [])
+        .filter((part) => part.type === "text" && part.text)
+        .map((part) => part.text)
+        .join(" ")
+        .trim()
+      if (!text) {
+        toast("No reply to read yet.", "warning")
+        return
+      }
+      if (assistant?.id && assistant.id === lastSpoken) return
+      lastSpoken = assistant?.id ?? lastSpoken
+      spawn(cmd, [...args, "--speak", text], { stdio: "ignore" })
+    }
+
+    if (options.speakReplies) {
+      context.data.on("session.execution.succeeded", () => speakLast())
+    }
+
     // `/voice` toggles; `/voice my` (or en, auto, ...) picks the language.
     const runVoice = async (input?: string) => {
       const arg = (input ?? "").trim()
@@ -334,6 +369,13 @@ export default Plugin.define({
           group: "Voice",
           palette: true,
           run: cancel,
+        },
+        {
+          id: "voice.speak-last",
+          title: "Voice: speak last reply",
+          group: "Voice",
+          palette: true,
+          run: speakLast,
         },
         {
           id: "voice.enroll",
