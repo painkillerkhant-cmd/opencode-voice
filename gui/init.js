@@ -41,6 +41,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
     const safely = (name, fn) => () => {
       try {
+        Toast.Info("Voice", "Menu action: " + name)
         fn()
       } catch (error) {
         log("row " + name + " failed:", String((error && error.stack) || error))
