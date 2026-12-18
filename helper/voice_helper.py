@@ -283,6 +283,7 @@ def main(argv: list[str] | None = None) -> int:
     # First SIGINT stops recording and transcribes what was captured;
     # a second SIGINT quits immediately.
     signal.signal(signal.SIGINT, _request_stop)
+    signal.signal(signal.SIGTERM, _request_stop)
 
     try:
         wav, has_speech, levels = record_until_silence(

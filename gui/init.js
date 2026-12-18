@@ -33,21 +33,12 @@ module.exports = plugin.defineWindow((ctx) => {
     const language = Store.Value("language", options.language || "")
     const autoSend = Store.Value("auto-send", options.autoSend === true)
     const history = Store.Value("history", [])
+    const last = Store.Value("last-transcript", "")
     let state = "idle" // idle | recording
     let handle = null
     let sessionId = null
     let stdout = ""
     let stderr = ""
-
-    const safely = (name, fn) => () => {
-      try {
-        Toast.Info("Voice", "Menu action: " + name)
-        fn()
-      } catch (error) {
-        log("row " + name + " failed:", String((error && error.stack) || error))
-        Toast.Error("Voice", "Menu action failed: " + String(error))
-      }
-    }
 
     const setState = (next) => {
       state = next
@@ -55,6 +46,7 @@ module.exports = plugin.defineWindow((ctx) => {
     }
 
     const pushHistory = (text) => {
+      last.Set(text)
       history.Set([text, ...history.Get()].slice(0, HISTORY_LIMIT))
     }
 
@@ -143,74 +135,61 @@ module.exports = plugin.defineWindow((ctx) => {
       run: () => toggle(null),
     })
 
+    ctx.AddCommand({
+      id: "language",
+      title: "Voice: cycle language (en -> my -> auto)",
+      run: () => {
+        const index = LANGUAGE_CYCLE.indexOf(language.Get())
+        language.Set(LANGUAGE_CYCLE[(index + 1) % LANGUAGE_CYCLE.length])
+        Toast.Info("Voice", "Language: " + (language.Get() || "auto"))
+      },
+    })
+
+    ctx.AddCommand({
+      id: "auto-send",
+      title: "Voice: toggle auto-send",
+      run: () => {
+        autoSend.Set(!autoSend.Get())
+        Toast.Info("Voice", "Auto-send: " + (autoSend.Get() ? "on" : "off"))
+      },
+    })
+
+    ctx.AddCommand({
+      id: "insert-last",
+      title: "Voice: insert last transcript",
+      run: () => {
+        if (!last.Get()) return
+        Composer.InsertText(last.Get() + " ")
+        Composer.Focus()
+      },
+    })
+
     if (typeof ctx.AddComposerPill !== "function") {
-      log("AddComposerPill is not available in this host; command only")
+      log("AddComposerPill is not available in this host; commands only")
       return
     }
 
-    const robotPill = {
+    ctx.AddComposerPill({
       id: "robot",
       order: 10,
-    }
-    let shownState = ""
-    robotPill.show = (props) => {
-      try {
-        // Reading the version lets the host redraw when the state fires.
+      show: () => {
         changed.Version()
-        if (shownState !== state) {
-          shownState = state
-          log("pill state:", state)
-        }
         const recording = state === "recording"
-        const lang = language.Get() || "auto"
-        const rows = [
-          {
-            id: "toggle",
-            label: recording ? "Stop listening" : "Start listening",
-            run: safely("toggle", () => toggle(props.sessionId)),
-          },
-          {
-            id: "language",
-            label: `Language: ${lang}`,
-            detail: "click to cycle en → my → auto",
-            run: safely("language", () => {
-              const index = LANGUAGE_CYCLE.indexOf(language.Get())
-              language.Set(LANGUAGE_CYCLE[(index + 1) % LANGUAGE_CYCLE.length])
-              log("language ->", language.Get() || "auto")
-            }),
-          },
-          {
-            id: "auto-send",
-            label: `Auto-send: ${autoSend.Get() ? "on" : "off"}`,
-            run: safely("auto-send", () => autoSend.Set(!autoSend.Get())),
-          },
-        ]
-        if (history.Get().length > 0) {
-          history
-            .Get()
-            .slice(0, 3)
-            .forEach((text, index) => {
-              rows.push({
-                id: "insert-" + index,
-                label: "Insert: " + text.slice(0, 40),
-                run: safely("insert", () => {
-                  Composer.InsertText(text + " ")
-                  Composer.Focus()
-                }),
-              })
-            })
-        }
         return {
           label: `${recording ? "[◉o◉]" : "[◉_◉]"} voice`,
           title: "Voice input",
-          rows,
         }
-      } catch (error) {
-        log("pill render failed:", String(error))
-        return null
-      }
-    }
-    ctx.AddComposerPill(robotPill)
+      },
+      run: (props) => {
+        try {
+          toggle(props.sessionId)
+        } catch (error) {
+          log("pill click failed:", String((error && error.stack) || error))
+          Toast.Error("Voice", String(error))
+        }
+      },
+    })
+
     log("GUI voice ready")
   } catch (error) {
     log("setup failed:", String((error && error.stack) || error))
