@@ -48,6 +48,9 @@ On Linux with PipeWire the helper probes every input port of the default
 source (headset mic, internal mic, ...) and keeps the cleanest one, so a
 plugged headphone without a working mic does not break recording.
 
+Leading and trailing silence is trimmed with the same VAD before
+transcription, so Whisper does not hallucinate words on it.
+
 End of speech is detected with Silero VAD (bundled with faster-whisper), so a
 noisy room does not keep the recording alive.
 

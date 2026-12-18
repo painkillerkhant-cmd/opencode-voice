@@ -35,7 +35,10 @@ import wave
 
 import numpy as np
 
-import voice_id
+try:
+    import voice_id  # script mode: helper/ is on sys.path
+except ImportError:  # imported as helper.voice_helper
+    from . import voice_id
 
 SAMPLE_RATE = 16000
 CHANNELS = 1
@@ -203,6 +206,30 @@ def _auto_select_input() -> dict | None:
         return None
 
 
+def _trim_to_speech(wav_bytes: bytes, model) -> bytes:
+    """Cut leading/trailing silence so Whisper does not hallucinate on it."""
+    with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+        params = wf.getparams()
+        pcm = wf.readframes(wf.getnframes())
+    audio = np.frombuffer(pcm, dtype=np.int16)
+    if audio.size < 512:
+        return wav_bytes
+    padded = np.pad(audio.astype(np.float32) / 32768.0, (0, (-audio.size) % 512))
+    probs = model(padded)
+    heard = np.where(probs > VAD_THRESHOLD)[0]
+    if heard.size == 0:
+        return wav_bytes
+    start = max(0, int(heard[0]) * 512 - 1600)  # 0.1 s pad
+    end = min(audio.size, (int(heard[-1]) + 1) * 512 + 4800)  # 0.3 s pad
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(params.nchannels)
+        wf.setsampwidth(params.sampwidth)
+        wf.setframerate(params.framerate)
+        wf.writeframes(audio[start:end].tobytes())
+    return buf.getvalue()
+
+
 def _vad_model():
     """Load the Silero VAD model that ships with faster-whisper."""
     from faster_whisper.vad import get_vad_model
@@ -324,6 +351,7 @@ def transcribe(
             language=language,
             beam_size=1,
             vad_filter=True,
+            condition_on_previous_text=False,
             **extra,
         )
     except Exception:
@@ -536,6 +564,10 @@ def main(argv: list[str] | None = None) -> int:
                         "speaker_score": round(speaker, 2),
                     }
             if not rejected:
+                try:
+                    wav = _trim_to_speech(wav, _vad_model())
+                except Exception:
+                    pass  # trimming is best effort; transcribe the full clip
                 try:
                     result = transcribe(
                         wav,
