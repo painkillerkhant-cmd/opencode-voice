@@ -36,6 +36,12 @@ Useful flags:
 | `--max-seconds N` | Hard recording ceiling (default 15). |
 | `--no-gate` | Skip VAD endpointing: always record to `--max-seconds` and let Whisper's VAD trim. |
 | `--no-auto-device` | Do not probe input ports before recording. |
+| `--enroll-voice` | Record a few clips and save your voiceprint (speaker ID). |
+| `--voice-clips N` | Clips to record while enrolling (default 3). |
+| `--forget-voice` | Delete the saved voiceprint. |
+| `--no-verify` | Do not check the speaker against the voiceprint. |
+| `--speaker-threshold X` | Similarity needed to accept a voice (default 0.3). |
+| `--wav PATH` | Use a WAV file instead of recording (testing). |
 | `--silence-seconds N` | Silence that ends the recording (default 1.5). |
 
 On Linux with PipeWire the helper probes every input port of the default
@@ -44,6 +50,10 @@ plugged headphone without a working mic does not break recording.
 
 End of speech is detected with Silero VAD (bundled with faster-whisper), so a
 noisy room does not keep the recording alive.
+
+With a saved voiceprint, each recording is checked against it and other
+voices are rejected (`voice not recognized`). Enroll once with
+`--enroll-voice`; the 26 MB WeSpeaker model downloads on first use.
 
 A single `SIGINT` stops the recording and transcribes what was captured (this is
 what the plugin's on/off toggle uses); a second `SIGINT` quits immediately.

@@ -156,6 +156,50 @@ module.exports = plugin.defineWindow((ctx) => {
       },
     })
 
+    const runHelperOnce = (extra, done) => {
+      let out = ""
+      let err = ""
+      const child = Process.Spawn({ program, args: [...args, ...extra] })
+      child.Output.Connect((stream, chunk) => {
+        if (String(stream) === "stderr") err += chunk
+        else out += chunk
+      })
+      child.Exited.Connect(() => {
+        const line = out.trim().split("\n").pop() || "{}"
+        let result = {}
+        try {
+          result = JSON.parse(line)
+        } catch (_) {
+          result = { error: err.trim() || "invalid helper output" }
+        }
+        done(result)
+      })
+    }
+
+    ctx.AddCommand({
+      id: "enroll",
+      title: "Voice: enroll my voice",
+      run: () => {
+        Toast.Info("Voice", "Speak 3 short sentences: one, pause, two, pause, three.")
+        runHelperOnce(["--enroll-voice"], (result) =>
+          result.enrolled
+            ? Toast.Success("Voice", "Voice enrolled (" + result.clips + " clips)")
+            : Toast.Error("Voice", result.error || "Enrollment failed"),
+        )
+      },
+    })
+
+    ctx.AddCommand({
+      id: "forget",
+      title: "Voice: forget my voice",
+      run: () =>
+        runHelperOnce(["--forget-voice"], (result) =>
+          result.forgotten
+            ? Toast.Success("Voice", "Voiceprint deleted")
+            : Toast.Info("Voice", "No voiceprint saved"),
+        ),
+    })
+
     ctx.AddCommand({
       id: "insert-last",
       title: "Voice: insert last transcript",

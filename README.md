@@ -6,6 +6,8 @@ speak, and your words are transcribed locally and sent as a prompt.
 - **Local speech-to-text** with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) -- no audio leaves your machine.
 - **Robot widget** in the prompt footer: `[◉_◉] voice` → `[◉o◉] listening…` → `[◉~◉] transcribing…`
 - **Click or keybind** to toggle recording on and off.
+- **Personal voice ID**: enroll your voice once and only your voice is accepted --
+  a local WeSpeaker speaker-embedding model, no audio uploaded.
 - **Automatic input selection** (Linux/PipeWire): it probes the input ports and keeps
   the cleanest one (headset vs internal mic).
 - **Model-callable tool**: the agent can call `voice_listen` when it needs to hear you.
@@ -93,6 +95,8 @@ See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
 - Review the transcript in the confirmation dialog, then send or discard it.
 - `/voice my` (or `en`, `auto`, ...) sets the speech language; it is remembered.
 - Cancel a recording from the command palette: **Voice input (cancel)**.
+- Enroll or forget your voice from the command palette: **Voice: enroll my voice**
+  / **Voice: forget my voice** (both TUI and desktop app).
 - Or ask the model: *"Use voice_listen and tell me what I said."*
 
 ## Options
@@ -135,6 +139,14 @@ pill above the composer.
 | Wrong words | Try `--model small` or `--language en`, and speak closer to the mic. Add `--hotwords "MyProject, functionName"` for names it misses. |
 | Desktop: `ignoring invalid ./gui-experimental export` (Cannot find package) | The GUI loader imports the package by name. From the repo root: `mkdir -p node_modules && ln -sfn ../.. node_modules/opencode-voice`, then restart the app. |
 | `Send` seems to do nothing | The prompt is delivered to the session named in the dialog; from Home the plugin creates a session and opens it. If no session opens, read the toast (it carries the error) and check the newest session in the list. |
+
+## Credits
+
+The speaker verification (`helper/voice_id.py`) is adapted from
+[Open Ultron](https://github.com/codeWithNitish01/OpenUltron) (Apache-2.0).
+It uses the [WeSpeaker](https://github.com/wenet-e2e/wespeaker) ResNet34
+speaker model trained on VoxCeleb
+([model](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM), CC BY 4.0).
 
 ## License
 

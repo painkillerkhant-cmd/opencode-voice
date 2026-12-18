@@ -35,6 +35,8 @@ import wave
 
 import numpy as np
 
+import voice_id
+
 SAMPLE_RATE = 16000
 CHANNELS = 1
 CHUNK = 1024  # 64 ms at 16 kHz
@@ -66,6 +68,13 @@ def _request_stop(_signum: int, _frame: object) -> None:
     if _STOP_REQUESTED:
         raise KeyboardInterrupt
     _STOP_REQUESTED = True
+
+
+def _wav_to_float(wav_bytes: bytes) -> np.ndarray:
+    """16-bit PCM WAV bytes -> float32 samples in [-1, 1]."""
+    with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+        data = wf.readframes(wf.getnframes())
+    return np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
 
 
 def _rms(data: bytes) -> float:
@@ -383,6 +392,39 @@ def main(argv: list[str] | None = None) -> int:
         help="Keep filler words and original casing.",
     )
     parser.add_argument(
+        "--wav",
+        default=None,
+        metavar="PATH",
+        help="Use this WAV file instead of recording (for testing).",
+    )
+    parser.add_argument(
+        "--enroll-voice",
+        action="store_true",
+        help="Record a few clips and save the owner's voiceprint, then exit.",
+    )
+    parser.add_argument(
+        "--voice-clips",
+        type=int,
+        default=3,
+        help="Clips to record when enrolling (default 3).",
+    )
+    parser.add_argument(
+        "--forget-voice",
+        action="store_true",
+        help="Delete the saved voiceprint, then exit.",
+    )
+    parser.add_argument(
+        "--no-verify",
+        action="store_true",
+        help="Do not check the speaker against the saved voiceprint.",
+    )
+    parser.add_argument(
+        "--speaker-threshold",
+        type=float,
+        default=None,
+        help="Similarity needed to accept a voice (default 0.3).",
+    )
+    parser.add_argument(
         "--no-auto-device",
         action="store_true",
         help="Do not probe input ports (headset vs internal mic) before recording.",
@@ -415,17 +457,54 @@ def main(argv: list[str] | None = None) -> int:
 
         threading.Thread(target=_watch_stdin, daemon=True).start()
 
+    if args.forget_voice:
+        print(json.dumps({"forgotten": voice_id.forget()}))
+        return 0
+
+    if args.enroll_voice:
+        if not voice_id.ensure_model():
+            print(json.dumps({"enrolled": False, "error": "speaker model unavailable"}))
+            return 0
+        clips = []
+        attempts = 0
+        while len(clips) < args.voice_clips and attempts < args.voice_clips + 2:
+            attempts += 1
+            print(
+                f"[voice] clip {len(clips) + 1}/{args.voice_clips}: speak now",
+                file=sys.stderr,
+            )
+            try:
+                wav, speech, _ = record_until_silence(max_seconds=10.0)
+            except Exception as exc:
+                print(json.dumps({"enrolled": False, "error": f"recording failed: {exc}"}))
+                return 0
+            if not speech:
+                print("[voice] no speech, try again", file=sys.stderr)
+                continue
+            clips.append(_wav_to_float(wav))
+        if not clips:
+            print(json.dumps({"enrolled": False, "error": "no speech captured"}))
+            return 0
+        voice_id.enroll(clips)
+        print(json.dumps({"enrolled": True, "clips": len(clips)}))
+        return 0
+
     device_info = None
-    if not args.no_auto_device:
+    if not args.no_auto_device and not args.wav:
         device_info = _auto_select_input()
 
     try:
-        wav, has_speech, levels = record_until_silence(
-            silence_seconds=args.silence_seconds,
-            startup_silence_seconds=args.startup_silence_seconds,
-            max_seconds=args.max_seconds,
-            gate=not args.no_gate,
-        )
+        if args.wav:
+            with open(args.wav, "rb") as fh:
+                wav = fh.read()
+            has_speech, levels = True, {"source": args.wav}
+        else:
+            wav, has_speech, levels = record_until_silence(
+                silence_seconds=args.silence_seconds,
+                startup_silence_seconds=args.startup_silence_seconds,
+                max_seconds=args.max_seconds,
+                gate=not args.no_gate,
+            )
     except Exception as exc:
         result = {"text": "", "error": f"recording failed: {exc}"}
     else:
@@ -437,17 +516,39 @@ def main(argv: list[str] | None = None) -> int:
         if not has_speech:
             result = {"text": "", "error": "no speech detected", "levels": levels}
         else:
-            try:
-                result = transcribe(
-                    wav,
-                    model_size=args.model,
-                    language=args.language,
-                    hotwords=args.hotwords,
+            speaker = None
+            rejected = False
+            if not args.no_verify and voice_id.active():
+                try:
+                    speaker = voice_id.score(_wav_to_float(wav))
+                except Exception:
+                    speaker = None
+                threshold = (
+                    args.speaker_threshold
+                    if args.speaker_threshold is not None
+                    else voice_id.THRESHOLD
                 )
-                if not args.no_clean and result.get("text"):
-                    result["text"] = clean_text(result["text"])
-            except Exception as exc:
-                result = {"text": "", "error": f"transcription failed: {exc}"}
+                if speaker is not None and speaker < threshold:
+                    rejected = True
+                    result = {
+                        "text": "",
+                        "error": "voice not recognized",
+                        "speaker_score": round(speaker, 2),
+                    }
+            if not rejected:
+                try:
+                    result = transcribe(
+                        wav,
+                        model_size=args.model,
+                        language=args.language,
+                        hotwords=args.hotwords,
+                    )
+                    if not args.no_clean and result.get("text"):
+                        result["text"] = clean_text(result["text"])
+                    if speaker is not None:
+                        result["speaker_score"] = round(speaker, 2)
+                except Exception as exc:
+                    result = {"text": "", "error": f"transcription failed: {exc}"}
 
     if args.print_text:
         if result.get("text"):

@@ -180,6 +180,34 @@ export default Plugin.define({
       else if (state() === "recording") stop()
     }
 
+    const runHelper = (
+      extra: string[],
+      onResult: (result: Record<string, unknown>) => void,
+    ) => {
+      const child = spawn(cmd, [...args, ...extra], {
+        stdio: ["ignore", "pipe", "pipe"],
+      })
+      let out = ""
+      let err = ""
+      child.stdout?.on("data", (chunk) => {
+        out += String(chunk)
+      })
+      child.stderr?.on("data", (chunk) => {
+        err += String(chunk)
+      })
+      child.on("error", (error) => {
+        toast(`Voice helper failed: ${String(error)}`, "error")
+      })
+      child.on("exit", () => {
+        const line = out.trim().split("\n").at(-1) ?? "{}"
+        try {
+          onResult(JSON.parse(line) as Record<string, unknown>)
+        } catch {
+          toast(err.trim() || "invalid helper output", "error")
+        }
+      })
+    }
+
     // `/voice` toggles; `/voice my` (or en, auto, ...) picks the language.
     const runVoice = async (input?: string) => {
       const arg = (input ?? "").trim()
@@ -237,6 +265,35 @@ export default Plugin.define({
           group: "Voice",
           palette: true,
           run: cancel,
+        },
+        {
+          id: "voice.enroll",
+          title: "Voice: enroll my voice",
+          group: "Voice",
+          palette: true,
+          run: () => {
+            toast("Speak 3 short sentences: one, pause, two, pause, three.")
+            runHelper(["--enroll-voice"], (result) => {
+              if (result.enrolled) {
+                toast(`Voice enrolled (${result.clips} clips)`, "success")
+              } else {
+                toast(String(result.error ?? "Enrollment failed"), "error")
+              }
+            })
+          },
+        },
+        {
+          id: "voice.forget",
+          title: "Voice: forget my voice",
+          group: "Voice",
+          palette: true,
+          run: () =>
+            runHelper(["--forget-voice"], (result) => {
+              toast(
+                result.forgotten ? "Voiceprint deleted" : "No voiceprint saved",
+                "success",
+              )
+            }),
         },
       ],
       bindings: ["voice.toggle"],
