@@ -39,6 +39,15 @@ module.exports = plugin.defineWindow((ctx) => {
     let stdout = ""
     let stderr = ""
 
+    const safely = (name, fn) => () => {
+      try {
+        fn()
+      } catch (error) {
+        log("row " + name + " failed:", String((error && error.stack) || error))
+        Toast.Error("Voice", "Menu action failed: " + String(error))
+      }
+    }
+
     const setState = (next) => {
       state = next
       changed.Fire()
@@ -142,31 +151,37 @@ module.exports = plugin.defineWindow((ctx) => {
       id: "robot",
       order: 10,
     }
+    let shownState = ""
     robotPill.show = (props) => {
       try {
         // Reading the version lets the host redraw when the state fires.
         changed.Version()
+        if (shownState !== state) {
+          shownState = state
+          log("pill state:", state)
+        }
         const recording = state === "recording"
         const lang = language.Get() || "auto"
         const rows = [
           {
             id: "toggle",
             label: recording ? "Stop listening" : "Start listening",
-            run: () => toggle(props.sessionId),
+            run: safely("toggle", () => toggle(props.sessionId)),
           },
           {
             id: "language",
             label: `Language: ${lang}`,
             detail: "click to cycle en → my → auto",
-            run: () => {
+            run: safely("language", () => {
               const index = LANGUAGE_CYCLE.indexOf(language.Get())
               language.Set(LANGUAGE_CYCLE[(index + 1) % LANGUAGE_CYCLE.length])
-            },
+              log("language ->", language.Get() || "auto")
+            }),
           },
           {
             id: "auto-send",
             label: `Auto-send: ${autoSend.Get() ? "on" : "off"}`,
-            run: () => autoSend.Set(!autoSend.Get()),
+            run: safely("auto-send", () => autoSend.Set(!autoSend.Get())),
           },
         ]
         if (history.Get().length > 0) {
@@ -177,10 +192,10 @@ module.exports = plugin.defineWindow((ctx) => {
               rows.push({
                 id: "insert-" + index,
                 label: "Insert: " + text.slice(0, 40),
-                run: () => {
+                run: safely("insert", () => {
                   Composer.InsertText(text + " ")
                   Composer.Focus()
-                },
+                }),
               })
             })
         }
