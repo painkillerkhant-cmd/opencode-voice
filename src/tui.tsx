@@ -15,6 +15,8 @@ interface VoiceOptions {
   hotwords?: string
   /** Wake word to listen for while idle (e.g. "friday"). */
   wakeWord?: string
+  /** strict | normal | loose matching for the wake word. */
+  wakeSensitivity?: string
   /** Read assistant replies aloud automatically. */
   speakReplies?: boolean
   /** Show a live partial transcript while recording (slower). */
@@ -296,11 +298,13 @@ export default Plugin.define({
     const startWake = () => {
       if (!wakeWord || wakeProc || proc || state() !== "idle") return
       wakeOut = ""
-      const child = spawn(
-        cmd,
-        [...args, "--wake", wakeWord, "--wake-seconds", "600"],
-        { stdio: ["ignore", "pipe", "pipe"] },
-      )
+      const extra = ["--wake", wakeWord, "--wake-seconds", "600"]
+      if (options.wakeSensitivity) {
+        extra.push("--wake-sensitivity", options.wakeSensitivity)
+      }
+      const child = spawn(cmd, [...args, ...extra], {
+        stdio: ["ignore", "pipe", "pipe"],
+      })
       wakeProc = child
       child.stdout?.on("data", (chunk) => {
         wakeOut += String(chunk)

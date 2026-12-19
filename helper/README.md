@@ -64,6 +64,7 @@ Useful flags:
 | `--voice NAME` | edge-tts voice for `--speak` (default `en-US-ChristopherNeural`). |
 | `--wake WORD` | Wait for this wake word (Vosk) before recording. |
 | `--wake-seconds N` | How long to listen for it (default 120). |
+| `--wake-sensitivity S` | `strict`, `normal` (default) or `loose` matching. |
 | `--silence-seconds N` | Silence that ends the recording (default 1.5). |
 
 On Linux with PipeWire the helper probes every input port of the default

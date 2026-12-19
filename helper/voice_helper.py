@@ -284,10 +284,35 @@ def _trim_to_speech(wav_bytes: bytes, model) -> tuple[bytes, bool]:
     return buf.getvalue(), True
 
 
+def _wake_match(text: str, wanted: str, sensitivity: str) -> bool:
+    """Does text contain the wake word at the requested sensitivity?"""
+    tokens = re.findall(r"[a-z']+", text.lower())
+    targets = re.findall(r"[a-z']+", wanted.lower())
+    if not targets or not tokens:
+        return False
+    span = len(targets)
+    for index in range(len(tokens) - span + 1):
+        if tokens[index : index + span] == targets:
+            return True
+    if sensitivity != "loose":
+        return False
+    from difflib import SequenceMatcher
+
+    for index in range(len(tokens) - span + 1):
+        window = tokens[index : index + span]
+        if all(
+            SequenceMatcher(None, heard, target).ratio() >= 0.75
+            for heard, target in zip(window, targets)
+        ):
+            return True
+    return False
+
+
 def _wake_listen(
     word: str,
     max_seconds: float,
     wav_path: str | None = None,
+    sensitivity: str = "normal",
 ) -> bool:
     """Listen until the wake word is heard (Vosk keyword spotting)."""
     import json as _json
@@ -302,10 +327,10 @@ def _wake_listen(
         )
     )
     recognizer = KaldiRecognizer(Model(str(model_dir)), SAMPLE_RATE)
-    wanted = word.lower()
-
     def heard(text: str) -> bool:
-        return wanted in text.lower()
+        return _wake_match(text, word, sensitivity)
+
+    check_partial = sensitivity != "strict"
 
     if wav_path:
         with wave.open(wav_path, "rb") as wf:
@@ -315,7 +340,9 @@ def _wake_listen(
             if recognizer.AcceptWaveform(chunk):
                 if heard(_json.loads(recognizer.Result()).get("text", "")):
                     return True
-            elif heard(_json.loads(recognizer.PartialResult()).get("partial", "")):
+            elif check_partial and heard(
+                _json.loads(recognizer.PartialResult()).get("partial", "")
+            ):
                 return True
         return heard(_json.loads(recognizer.FinalResult()).get("text", ""))
 
@@ -332,8 +359,10 @@ def _wake_listen(
             raw, _ = stream.read(CHUNK)
             if recognizer.AcceptWaveform(bytes(raw)):
                 text = _json.loads(recognizer.Result()).get("text", "")
-            else:
+            elif check_partial:
                 text = _json.loads(recognizer.PartialResult()).get("partial", "")
+            else:
+                continue
             if heard(text):
                 return True
     return False
@@ -577,6 +606,13 @@ def main(argv: list[str] | None = None) -> int:
         help="Wait for this wake word before recording.",
     )
     parser.add_argument(
+        "--wake-sensitivity",
+        choices=["strict", "normal", "loose"],
+        default="normal",
+        help="strict: exact words in final results; normal: exact in partials; "
+        "loose: also near-misses (default normal).",
+    )
+    parser.add_argument(
         "--wake-seconds",
         type=float,
         default=120.0,
@@ -707,7 +743,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.wake:
         try:
-            heard = _wake_listen(args.wake, args.wake_seconds, args.wav)
+            heard = _wake_listen(
+                args.wake, args.wake_seconds, args.wav, args.wake_sensitivity
+            )
         except Exception as exc:
             print(json.dumps({"wake": False, "error": f"wake listener failed: {exc}"}))
             return 0

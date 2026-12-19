@@ -144,10 +144,11 @@ module.exports = plugin.defineWindow((ctx) => {
     const startWake = () => {
       if (!wakeWord || wakeHandle || state !== "idle") return
       wakeOut = ""
-      const child = Process.Spawn({
-        program,
-        args: [...args, "--wake", wakeWord, "--wake-seconds", "600"],
-      })
+      const wakeArgs = [...args, "--wake", wakeWord, "--wake-seconds", "600"]
+      if (options.wakeSensitivity) {
+        wakeArgs.push("--wake-sensitivity", String(options.wakeSensitivity))
+      }
+      const child = Process.Spawn({ program, args: wakeArgs })
       wakeHandle = child
       child.Output.Connect((stream, chunk) => {
         if (String(stream) !== "stderr") wakeOut += chunk

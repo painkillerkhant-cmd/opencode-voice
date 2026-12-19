@@ -138,6 +138,7 @@ See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
 | `stream` | `false` | TUI: show a live partial transcript while recording (slower). |
 | `speakReplies` | `false` | TUI: read assistant replies aloud automatically. |
 | `wakeWord` | none | Listen for this word while idle, e.g. `friday`. Needs `vosk` and its model (see `helper/README.md`). |
+| `wakeSensitivity` | `normal` | `strict` (exact, final results only), `normal` (exact, partials too) or `loose` (also near-misses). |
 
 The helper understands `--model` (whisper size), `--language` (`en`, `my`, ...),
 `--silence-seconds`, `--max-seconds`, `--no-gate` and `--no-auto-device`; pass them in
