@@ -18,3 +18,9 @@ name = "auto-send"
 
 [[stores]]
 name = "history"
+
+[[stores]]
+name = "stream"
+
+[[stores]]
+name = "face-theme"

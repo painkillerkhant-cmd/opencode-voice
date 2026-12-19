@@ -39,6 +39,8 @@ module.exports = plugin.defineWindow((ctx) => {
     const changed = ctx.CreateSignal()
     const language = Store.Value("language", options.language || "")
     const autoSend = Store.Value("auto-send", options.autoSend === true)
+    const stream = Store.Value("stream", options.stream === true)
+    const faceTheme = Store.Value("face-theme", options.faceTheme || "default")
     const history = Store.Value("history", [])
     const last = Store.Value("last-transcript", "")
     let state = "idle" // idle | recording | transcribing
@@ -177,7 +179,7 @@ module.exports = plugin.defineWindow((ctx) => {
       const extra = []
       if (language.Get()) extra.push("--language", language.Get())
       if (options.hotwords) extra.push("--hotwords", String(options.hotwords))
-      if (options.stream) extra.push("--stream")
+      if (stream.Get()) extra.push("--stream")
       partial = ""
       handle = Process.Spawn({
         program,
@@ -364,7 +366,7 @@ module.exports = plugin.defineWindow((ctx) => {
       order: 10,
       show: () => {
         changed.Version()
-        const theme = FACE_THEMES[options.faceTheme] || FACE_THEMES.default
+        const theme = FACE_THEMES[faceTheme.Get()] || FACE_THEMES.default
         const face =
           state === "recording"
             ? theme.recording[elapsed % theme.recording.length]
@@ -391,6 +393,73 @@ module.exports = plugin.defineWindow((ctx) => {
         }
       },
     })
+
+    if (typeof ctx.AddSettingsPage === "function") {
+      const ui = require("@opencode/ui")
+      ctx.AddSettingsPage({
+        id: "voice",
+        title: "Voice",
+        description: "Voice input options",
+        render: (view) =>
+          ui.col({ pad: 16, gap: 12, w: "full" }, [
+            ui.settingsList({ title: "Voice input" }, [
+              ui.settingsRow(
+                {
+                  id: "voice.language",
+                  title: "Language",
+                  description: "Speech language used for transcription",
+                },
+                ui.select({
+                  value: language.Get(),
+                  options: [
+                    { value: "", label: "Auto-detect" },
+                    { value: "en", label: "English" },
+                    { value: "my", label: "Burmese" },
+                  ],
+                  onChange: view.Handler((event) => language.Set(event.value || "")),
+                }),
+              ),
+              ui.settingsRow(
+                {
+                  id: "voice.face",
+                  title: "Robot face",
+                  description: "The pill's face style",
+                },
+                ui.select({
+                  value: faceTheme.Get(),
+                  options: Object.keys(FACE_THEMES).map((name) => ({
+                    value: name,
+                    label: name,
+                  })),
+                  onChange: view.Handler((event) => faceTheme.Set(event.value)),
+                }),
+              ),
+              ui.settingsRow(
+                {
+                  id: "voice.auto-send",
+                  title: "Auto-send",
+                  description: "Send the transcript instead of inserting it",
+                },
+                ui.switch({
+                  checked: autoSend.Get(),
+                  onChange: view.Handler((event) => autoSend.Set(event.checked)),
+                }),
+              ),
+              ui.settingsRow(
+                {
+                  id: "voice.stream",
+                  title: "Streaming transcript",
+                  description: "Show partial text in the pill while recording",
+                },
+                ui.switch({
+                  checked: stream.Get(),
+                  onChange: view.Handler((event) => stream.Set(event.checked)),
+                }),
+              ),
+            ]),
+          ]),
+      })
+    }
 
     startWake()
     log("GUI voice ready")
