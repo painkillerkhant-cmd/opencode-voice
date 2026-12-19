@@ -3,6 +3,9 @@
 Voice input for [OpenCode](https://opencode.ai): press a key (or click the robot),
 speak, and your words are transcribed locally and sent as a prompt.
 
+[![CI](https://github.com/painkillerkhant-cmd/opencode-voice/actions/workflows/ci.yml/badge.svg)](https://github.com/painkillerkhant-cmd/opencode-voice/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 - **Local speech-to-text** with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) -- no audio leaves your machine.
 - **Spoken replies**: reads the assistant's last reply aloud
   (command **Voice: speak last reply**; TUI option `speakReplies` does it automatically).
