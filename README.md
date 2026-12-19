@@ -29,6 +29,23 @@ speak, and your words are transcribed locally and sent as a prompt.
 
 ## Install
 
+The npm package is called **`opencode-local-voice`** (`opencode-voice` was taken
+on npm).
+
+### 0. Add the plugin
+
+```bash
+opencode plugin add opencode-local-voice   # once it is published
+```
+
+or point at a local checkout in `~/.config/opencode/opencode.jsonc`:
+
+```jsonc
+{ "plugins": ["/path/to/opencode-voice"] }
+```
+
+The TUI part (robot widget, keybind) also needs a `cli.json` entry -- see step 2.
+
 ### 1. Set up the speech helper
 
 ```bash

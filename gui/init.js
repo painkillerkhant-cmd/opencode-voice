@@ -5,6 +5,12 @@
 const plugin = require("@opencode/plugin")
 
 const LANGUAGE_CYCLE = ["en", "my", ""]
+const FACE_THEMES = {
+  default: { idle: "[◉_◉]", recording: ["[◉o◉]", "[◉O◉]"], transcribing: "[◉~◉]" },
+  cute: { idle: "[◉‿◉]", recording: ["[◉ᴗ◉]", "[◉o◉]"], transcribing: "[◉~◉]" },
+  sleepy: { idle: "[◉-◉]", recording: ["[◉o◉]", "[◉O◉]"], transcribing: "[◉z◉]" },
+  angry: { idle: "[◉へ◉]", recording: ["[◉o◉]", "[◉皿◉]"], transcribing: "[◉~◉]" },
+}
 const HISTORY_LIMIT = 5
 
 module.exports = plugin.defineWindow((ctx) => {
@@ -37,6 +43,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const last = Store.Value("last-transcript", "")
     let state = "idle" // idle | recording | transcribing
     let elapsed = 0
+    let partial = ""
     let wakeHandle = null
     let wakeOut = ""
 
@@ -90,10 +97,28 @@ module.exports = plugin.defineWindow((ctx) => {
         return
       }
       pushHistory(result.text)
-      if (autoSend.Get() && sessionId) {
+      const spoken = result.text.trim()
+      const normalized = spoken.toLowerCase().replace(/[.!?,]+$/, "")
+      if (/^(cancel|never mind|forget it|stop)$/.test(normalized)) {
+        Toast.Info("Voice", "Cancelled.")
+        return
+      }
+      if (/^(redo|again|try again)$/.test(normalized)) {
+        start(sessionId)
+        return
+      }
+      const sendMatch = normalized.match(/\s*(send it|send|submit)$/)
+      const command = sendMatch
+        ? spoken.slice(0, spoken.length - sendMatch[0].length).trim()
+        : spoken
+      if (!command) {
+        Toast.Info("Voice", "Nothing to send.")
+        return
+      }
+      if ((autoSend.Get() || sendMatch) && sessionId) {
         try {
-          if (await sendToSession(result.text)) {
-            Toast.Success("Voice", "Sent: " + result.text)
+          if (await sendToSession(command)) {
+            Toast.Success("Voice", "Sent: " + command)
             return
           }
         } catch (error) {
@@ -101,9 +126,9 @@ module.exports = plugin.defineWindow((ctx) => {
         }
         Toast.Info("Voice", "Could not send; inserted into the composer instead.")
       }
-      Composer.InsertText(result.text + " ")
+      Composer.InsertText(command + " ")
       Composer.Focus()
-      Toast.Success("Voice", result.text)
+      Toast.Success("Voice", command)
     }
 
     const wakeWord = typeof options.wakeWord === "string" ? options.wakeWord : ""
@@ -152,15 +177,36 @@ module.exports = plugin.defineWindow((ctx) => {
       const extra = []
       if (language.Get()) extra.push("--language", language.Get())
       if (options.hotwords) extra.push("--hotwords", String(options.hotwords))
+      if (options.stream) extra.push("--stream")
+      partial = ""
       handle = Process.Spawn({
         program,
         args: [...args, "--stop-on-stdin", ...extra],
         keepStdin: true,
         timeout: Math.ceil(timeoutMs / 1000),
       })
+      let lineBuf = ""
       handle.Output.Connect((stream, chunk) => {
-        if (String(stream) === "stderr") stderr += chunk
-        else stdout += chunk
+        if (String(stream) === "stderr") {
+          stderr += chunk
+          return
+        }
+        stdout += chunk
+        lineBuf += chunk
+        let idx = lineBuf.indexOf("\n")
+        while (idx >= 0) {
+          const line = lineBuf.slice(0, idx)
+          lineBuf = lineBuf.slice(idx + 1)
+          if (line.includes('"partial"')) {
+            try {
+              partial = JSON.parse(line).partial || ""
+              changed.Fire()
+            } catch (_) {
+              // ignore malformed partial lines
+            }
+          }
+          idx = lineBuf.indexOf("\n")
+        }
       })
       handle.Exited.Connect((exit) => {
         finish(exit)
@@ -302,16 +348,21 @@ module.exports = plugin.defineWindow((ctx) => {
       order: 10,
       show: () => {
         changed.Version()
+        const theme = FACE_THEMES[options.faceTheme] || FACE_THEMES.default
         const face =
           state === "recording"
-            ? elapsed % 2
-              ? "[◉O◉]"
-              : "[◉o◉]"
+            ? theme.recording[elapsed % theme.recording.length]
             : state === "transcribing"
-              ? "[◉~◉]"
-              : "[◉_◉]"
+              ? theme.transcribing
+              : theme.idle
+        const label =
+          state === "recording" && partial
+            ? `“${partial.slice(-30)}”`
+            : state === "recording"
+              ? "listening…"
+              : "voice"
         return {
-          label: `${face} voice`,
+          label: `${face} ${label}`,
           title: "Voice input",
         }
       },

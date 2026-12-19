@@ -1,7 +1,7 @@
 {
-  "name": "opencode-voice",
+  "name": "opencode-local-voice",
   "version": "0.1.0",
-  "description": "Voice input for OpenCode: speak your prompt, transcribe locally, send it.",
+  "description": "Voice input for OpenCode: speak your prompt, transcribe locally with Whisper, send it. Robot widget, click or keybind to toggle.",
   "type": "module",
   "license": "MIT",
   "exports": {
@@ -26,6 +26,24 @@
   },
   "files": [
     "src",
-    "gui"
-  ]
+    "gui",
+    "helper"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "voice",
+    "speech-to-text",
+    "whisper",
+    "tui"
+  ],
+  "author": "painkillerkhant-cmd",
+  "homepage": "https://github.com/painkillerkhant-cmd/opencode-voice#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/painkillerkhant-cmd/opencode-voice.git"
+  },
+  "bugs": {
+    "url": "https://github.com/painkillerkhant-cmd/opencode-voice/issues"
+  }
 }

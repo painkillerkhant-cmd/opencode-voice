@@ -19,17 +19,46 @@ interface VoiceOptions {
   speakReplies?: boolean
   /** Show a live partial transcript while recording (slower). */
   stream?: boolean
+  /** Robot face style: default, cute, sleepy or angry. */
+  faceTheme?: string
 }
 
 type VoiceState = "idle" | "recording" | "transcribing"
 
-const ROBOT: Record<VoiceState, { face: string; label: string }> = {
-  idle: { face: "[◉_◉]", label: "voice" },
-  recording: { face: "[◉o◉]", label: "listening…" },
-  transcribing: { face: "[◉~◉]", label: "transcribing…" },
+interface FaceTheme {
+  idle: string
+  recording: string[]
+  transcribing: string
 }
-// Mouth frames cycled while recording, so the robot looks alive.
-const TALKING = ["[◉o◉]", "[◉O◉]", "[◉0◉]", "[◉O◉]"]
+
+const FACE_THEMES: Record<string, FaceTheme> = {
+  default: {
+    idle: "[◉_◉]",
+    recording: ["[◉o◉]", "[◉O◉]", "[◉0◉]", "[◉O◉]"],
+    transcribing: "[◉~◉]",
+  },
+  cute: {
+    idle: "[◉‿◉]",
+    recording: ["[◉ᴗ◉]", "[◉o◉]", "[◉ᴗ◉]", "[◉o◉]"],
+    transcribing: "[◉~◉]",
+  },
+  sleepy: {
+    idle: "[◉-◉]",
+    recording: ["[◉o◉]", "[◉O◉]"],
+    transcribing: "[◉z◉]",
+  },
+  angry: {
+    idle: "[◉へ◉]",
+    recording: ["[◉o◉]", "[◉皿◉]"],
+    transcribing: "[◉~◉]",
+  },
+}
+
+const LABELS: Record<VoiceState, string> = {
+  idle: "voice",
+  recording: "listening…",
+  transcribing: "transcribing…",
+}
 
 const LANGUAGE_PATTERN = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/
 
@@ -109,14 +138,35 @@ export default Plugin.define({
         }
       }
       if (!sessionID) return
-      const confirmed = await context.ui.dialog.confirm({
-        title: "Send voice input?",
-        message: result.text,
-        label: { confirm: "Send", cancel: "Discard" },
-      })
-      if (!confirmed) return
+
+      const spoken = result.text.trim()
+      const normalized = spoken.toLowerCase().replace(/[.!?,]+$/, "")
+      if (/^(cancel|never mind|forget it|stop)$/.test(normalized)) {
+        toast("Voice input cancelled.", "info")
+        return
+      }
+      if (/^(redo|again|try again)$/.test(normalized)) {
+        start()
+        return
+      }
+      const sendMatch = normalized.match(/\s*(send it|send|submit)$/)
+      const command = sendMatch
+        ? spoken.slice(0, spoken.length - sendMatch[0].length).trim()
+        : spoken
+      if (!command) {
+        toast("Nothing to send.", "warning")
+        return
+      }
+      if (!sendMatch) {
+        const confirmed = await context.ui.dialog.confirm({
+          title: "Send voice input?",
+          message: command,
+          label: { confirm: "Send", cancel: "Discard" },
+        })
+        if (!confirmed) return
+      }
       try {
-        await context.client.session.prompt({ sessionID, text: result.text })
+        await context.client.session.prompt({ sessionID, text: command })
         // Show the session the prompt went to (it may have just been created).
         context.ui.router.navigate({ type: "session", sessionID })
       } catch (error) {
@@ -360,16 +410,20 @@ export default Plugin.define({
     context.ui.slot({
       append: "prompt.footer.status",
       render: () => {
-        const face = () =>
-          state() === "recording"
-            ? TALKING[tick() % TALKING.length]
-            : ROBOT[state()].face
+        const theme =
+          FACE_THEMES[options.faceTheme ?? "default"] ?? FACE_THEMES.default
+        const face = () => {
+          if (state() === "recording") {
+            return theme.recording[tick() % theme.recording.length]
+          }
+          return state() === "transcribing" ? theme.transcribing : theme.idle
+        }
         const label = () =>
           state() === "recording"
             ? partial()
               ? `“${partial().slice(-48)}”`
               : `listening… ${Math.floor(tick() / 2)}s`
-            : ROBOT[state()].label
+            : LABELS[state()]
         return (
           <box onMouseDown={toggle}>
             <text>

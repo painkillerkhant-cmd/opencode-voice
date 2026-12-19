@@ -541,6 +541,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Keep filler words and original casing.",
     )
     parser.add_argument(
+        "--retry-model",
+        default=None,
+        metavar="SIZE",
+        help="If the transcript is empty or one word, retry once with this model (e.g. small.en).",
+    )
+    parser.add_argument(
         "--speak",
         metavar="TEXT",
         default=None,
@@ -764,6 +770,26 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     if not args.no_clean and result.get("text"):
                         result["text"] = clean_text(result["text"])
+                    duration = len(wav) / 2 / SAMPLE_RATE
+                    if (
+                        args.retry_model
+                        and args.retry_model != args.model
+                        and len(result.get("text", "").split()) < 2
+                        and duration >= 1.5
+                    ):
+                        better = transcribe(
+                            wav,
+                            model_size=args.retry_model,
+                            language=args.language,
+                            hotwords=args.hotwords,
+                        )
+                        if len(better.get("text", "").split()) > len(
+                            result.get("text", "").split()
+                        ):
+                            if not args.no_clean and better.get("text"):
+                                better["text"] = clean_text(better["text"])
+                            better["retried"] = True
+                            result = better
                     if speaker is not None:
                         result["speaker_score"] = round(speaker, 2)
                 except Exception as exc:
