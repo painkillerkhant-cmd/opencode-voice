@@ -72,7 +72,13 @@ export default Plugin.define({
     const timeoutMs = options.timeoutMs ?? 120_000
 
     const [settings, updateSettings] = context.storage.store("voice-settings", {
-      initial: { language: options.language ?? "" },
+      initial: {
+        language: options.language ?? "",
+        faceTheme: options.faceTheme ?? "default",
+        stream: options.stream ?? false,
+        speakReplies: options.speakReplies ?? false,
+        ttsVoice: "en-US-ChristopherNeural",
+      },
     })
 
     const [state, setState] = createSignal<VoiceState>("idle")
@@ -212,7 +218,7 @@ export default Plugin.define({
       setPartial("")
       if (settings.language) extra.push("--language", settings.language)
       if (options.hotwords) extra.push("--hotwords", options.hotwords)
-      if (options.stream) extra.push("--stream")
+      if (settings.stream) extra.push("--stream")
       const child = spawn(cmd, [...args, ...extra], {
         stdio: ["ignore", "pipe", "pipe"],
       })
@@ -377,12 +383,85 @@ export default Plugin.define({
       }
       if (assistant?.id && assistant.id === lastSpoken) return
       lastSpoken = assistant?.id ?? lastSpoken
-      spawn(cmd, [...args, "--speak", text], { stdio: "ignore" })
+      spawn(cmd, [...args, "--speak", text, "--voice", settings.ttsVoice], {
+        stdio: "ignore",
+      })
     }
 
-    const unsubscribeSpeak = options.speakReplies
-      ? context.data.on("session.execution.succeeded", () => speakLast())
-      : undefined
+    const unsubscribeSpeak = context.data.on("session.execution.succeeded", () => {
+      if (settings.speakReplies) speakLast()
+    })
+
+    const FACE_NAMES = Object.keys(FACE_THEMES)
+    const TTS_VOICES = [
+      "en-US-ChristopherNeural",
+      "en-US-JennyNeural",
+      "en-US-AriaNeural",
+      "en-GB-RyanNeural",
+    ]
+
+    const openSettings = async () => {
+      const choice = await context.ui.dialog.select({
+        title: "Voice settings",
+        current: "",
+        options: [
+          { title: `Language: ${settings.language || "auto"}`, value: "language" },
+          { title: `Robot face: ${settings.faceTheme}`, value: "face" },
+          { title: `Streaming transcript: ${settings.stream ? "on" : "off"}`, value: "stream" },
+          { title: `Speak replies: ${settings.speakReplies ? "on" : "off"}`, value: "speak" },
+          { title: `TTS voice: ${settings.ttsVoice}`, value: "tts" },
+          { title: "Enroll my voice", value: "enroll" },
+          { title: "Forget my voice", value: "forget" },
+        ],
+      })
+      if (!choice) return
+      if (choice === "language") {
+        const language = await context.ui.dialog.prompt({
+          title: "Language code (en, my, ...; empty = auto-detect)",
+          placeholder: settings.language || "auto",
+        })
+        if (language !== undefined) {
+          await updateSettings((draft) => {
+            draft.language = language.trim()
+          })
+          toast(`Language: ${settings.language || "auto"}`, "success")
+        }
+      } else if (choice === "face") {
+        const index = FACE_NAMES.indexOf(settings.faceTheme)
+        await updateSettings((draft) => {
+          draft.faceTheme = FACE_NAMES[(index + 1) % FACE_NAMES.length]
+        })
+      } else if (choice === "stream") {
+        await updateSettings((draft) => {
+          draft.stream = !draft.stream
+        })
+      } else if (choice === "speak") {
+        await updateSettings((draft) => {
+          draft.speakReplies = !draft.speakReplies
+        })
+      } else if (choice === "tts") {
+        const index = TTS_VOICES.indexOf(settings.ttsVoice)
+        await updateSettings((draft) => {
+          draft.ttsVoice = TTS_VOICES[(index + 1) % TTS_VOICES.length]
+        })
+      } else if (choice === "enroll") {
+        toast("Speak 3 short sentences: one, pause, two, pause, three.")
+        runHelper(["--enroll-voice"], (result) => {
+          if (result.enrolled) {
+            toast(`Voice enrolled (${result.clips} clips)`, "success")
+          } else {
+            toast(String(result.error ?? "Enrollment failed"), "error")
+          }
+        })
+      } else if (choice === "forget") {
+        runHelper(["--forget-voice"], (result) => {
+          toast(
+            result.forgotten ? "Voiceprint deleted" : "No voiceprint saved",
+            "success",
+          )
+        })
+      }
+    }
 
     // `/voice` toggles; `/voice my` (or en, auto, ...) picks the language.
     const runVoice = async (input?: string) => {
@@ -412,7 +491,7 @@ export default Plugin.define({
       append: "prompt.footer.status",
       render: () => {
         const theme =
-          FACE_THEMES[options.faceTheme ?? "default"] ?? FACE_THEMES.default
+          FACE_THEMES[settings.faceTheme] ?? FACE_THEMES.default
         const face = () => {
           if (state() === "recording") {
             return theme.recording[tick() % theme.recording.length]
@@ -454,6 +533,13 @@ export default Plugin.define({
           group: "Voice",
           palette: true,
           run: cancel,
+        },
+        {
+          id: "voice.settings",
+          title: "Voice: settings",
+          group: "Voice",
+          palette: true,
+          run: openSettings,
         },
         {
           id: "voice.speak-last",

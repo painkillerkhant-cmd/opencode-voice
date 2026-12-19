@@ -115,6 +115,10 @@ See `examples/opencode.jsonc` and `examples/cli.json`. The TUI reloads
 - `/voice my` (or `en`, `auto`, ...) sets the speech language; it is remembered.
 - Cancel a recording from the command palette: **Voice input (cancel)**.
 - Say the wake word (e.g. "Friday") while idle to start a recording hands-free.
+- **Voice: settings** (TUI) manages language, robot face, streaming, spoken
+  replies and the TTS voice in one dialog.
+- In the desktop app, **Voice: toggle wake word** starts or stops hands-free
+  listening.
 - Enroll or forget your voice from the command palette: **Voice: enroll my voice**
   / **Voice: forget my voice** (both TUI and desktop app).
 - Or ask the model: *"Use voice_listen and tell me what I said."*

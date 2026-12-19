@@ -329,6 +329,22 @@ module.exports = plugin.defineWindow((ctx) => {
     })
 
     ctx.AddCommand({
+      id: "wake",
+      title: "Voice: toggle wake word",
+      run: () => {
+        if (wakeHandle) {
+          stopWake()
+          Toast.Info("Voice", "Wake word off")
+        } else if (wakeWord) {
+          startWake()
+          Toast.Info("Voice", `Wake word on: say "${wakeWord}"`)
+        } else {
+          Toast.Info("Voice", "Set wakeWord in the plugin options first.")
+        }
+      },
+    })
+
+    ctx.AddCommand({
       id: "insert-last",
       title: "Voice: insert last transcript",
       run: () => {
