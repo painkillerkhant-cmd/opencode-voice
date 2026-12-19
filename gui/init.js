@@ -137,7 +137,8 @@ module.exports = plugin.defineWindow((ctx) => {
           stdout = wakeOut
           finish(exit).then(startWake)
         } else {
-          startWake()
+          // Delay the restart so a failing helper cannot spin the CPU.
+          task.delay(1, startWake)
         }
       })
     }

@@ -131,6 +131,7 @@ export default Plugin.define({
       clearTimer()
       stopAnimation()
       setState("idle")
+      suppressWake = false
       if (cancelled) {
         cancelled = false
         return
@@ -150,6 +151,7 @@ export default Plugin.define({
 
     const start = () => {
       if (state() !== "idle") return
+      suppressWake = true
       stopWake()
       stdout = ""
       stderr = ""
@@ -226,6 +228,7 @@ export default Plugin.define({
     }
 
     const wakeWord = options.wakeWord
+    let suppressWake = false
 
     const stopWake = () => {
       if (!wakeProc) return
@@ -250,6 +253,7 @@ export default Plugin.define({
       })
       child.on("exit", () => {
         wakeProc = undefined
+        if (suppressWake) return
         let result: { text?: string; error?: string } = {}
         try {
           result = JSON.parse(wakeOut.trim().split("\n").at(-1) ?? "{}")
@@ -273,6 +277,7 @@ export default Plugin.define({
       const child = spawn(cmd, [...args, ...extra], {
         stdio: ["ignore", "pipe", "pipe"],
       })
+      const killTimer = setTimeout(() => child.kill("SIGKILL"), timeoutMs)
       let out = ""
       let err = ""
       child.stdout?.on("data", (chunk) => {
@@ -285,6 +290,7 @@ export default Plugin.define({
         toast(`Voice helper failed: ${String(error)}`, "error")
       })
       child.on("exit", () => {
+        clearTimeout(killTimer)
         const line = out.trim().split("\n").at(-1) ?? "{}"
         try {
           onResult(JSON.parse(line) as Record<string, unknown>)
@@ -323,9 +329,9 @@ export default Plugin.define({
       spawn(cmd, [...args, "--speak", text], { stdio: "ignore" })
     }
 
-    if (options.speakReplies) {
-      context.data.on("session.execution.succeeded", () => speakLast())
-    }
+    const unsubscribeSpeak = options.speakReplies
+      ? context.data.on("session.execution.succeeded", () => speakLast())
+      : undefined
 
     // `/voice` toggles; `/voice my` (or en, auto, ...) picks the language.
     const runVoice = async (input?: string) => {
@@ -440,6 +446,7 @@ export default Plugin.define({
       clearTimer()
       stopAnimation()
       stopWake()
+      unsubscribeSpeak?.()
       proc?.kill("SIGKILL")
     }
   },
