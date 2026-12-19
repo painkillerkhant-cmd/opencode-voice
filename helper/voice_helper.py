@@ -505,6 +505,7 @@ def transcribe(
             beam_size=1,
             vad_filter=True,
             condition_on_previous_text=False,
+            repetition_penalty=1.05,
             **extra,
         )
     except Exception:
@@ -513,6 +514,7 @@ def transcribe(
             io.BytesIO(wav_bytes),
             language=language,
             beam_size=1,
+            repetition_penalty=1.05,
             **extra,
         )
     text = "".join(segment.text for segment in segments).strip()
