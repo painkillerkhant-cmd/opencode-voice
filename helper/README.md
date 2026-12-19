@@ -52,6 +52,7 @@ Useful flags:
 | `--max-seconds N` | Hard recording ceiling (default 15). |
 | `--no-gate` | Skip VAD endpointing: always record to `--max-seconds` and let Whisper's VAD trim. |
 | `--no-auto-device` | Do not probe input ports before recording. |
+| `--list-devices` | List input devices and exit. |
 | `--enroll-voice` | Record a few clips and save your voiceprint (speaker ID). |
 | `--voice-clips N` | Clips to record while enrolling (default 3). |
 | `--forget-voice` | Delete the saved voiceprint. |

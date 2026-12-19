@@ -141,15 +141,14 @@ The helper understands `--model` (whisper size), `--language` (`en`, `my`, ...),
 The plugin also ships a GUI part for OpenCode Desktop (`gui/`): a small robot
 pill above the composer.
 
-- Click the pill for **Start listening** / **Stop listening**; the menu also
-  inserts your last transcript again.
+- Click the pill to start listening; click again to stop and transcribe.
 - When the helper returns text, it is inserted into the composer (not sent),
   so you can edit it before pressing enter.
 - Enable it once in **Settings > Extensions > Plugins** and approve the
   `process`, `microphone` and `server-write` capabilities. It reads the same
   `sttCommand` options from the `opencode.jsonc` entry.
-- The pill menu also cycles the language (en → my → auto), toggles
-  **auto-send** (send instead of inserting), and re-inserts recent transcripts.
+- More actions live in the command palette: cycle the language (en → my →
+  auto), toggle **auto-send**, and re-insert recent transcripts.
 
 ## Troubleshooting
 

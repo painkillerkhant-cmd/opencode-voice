@@ -257,19 +257,22 @@ def speak(text: str, voice: str = "en-US-ChristopherNeural") -> dict:
     return {"spoken": True, "chars": len(text)}
 
 
-def _trim_to_speech(wav_bytes: bytes, model) -> bytes:
-    """Cut leading/trailing silence so Whisper does not hallucinate on it."""
+def _trim_to_speech(wav_bytes: bytes, model) -> tuple[bytes, bool]:
+    """Cut leading/trailing silence so Whisper does not hallucinate on it.
+
+    Returns (trimmed_wav, speech_found).
+    """
     with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
         params = wf.getparams()
         pcm = wf.readframes(wf.getnframes())
     audio = np.frombuffer(pcm, dtype=np.int16)
     if audio.size < 512:
-        return wav_bytes
+        return wav_bytes, True
     padded = np.pad(audio.astype(np.float32) / 32768.0, (0, (-audio.size) % 512))
     probs = model(padded)
     heard = np.where(probs > VAD_THRESHOLD)[0]
     if heard.size == 0:
-        return wav_bytes
+        return wav_bytes, False
     start = max(0, int(heard[0]) * 512 - 1600)  # 0.1 s pad
     end = min(audio.size, (int(heard[-1]) + 1) * 512 + 4800)  # 0.3 s pad
     buf = io.BytesIO()
@@ -278,7 +281,7 @@ def _trim_to_speech(wav_bytes: bytes, model) -> bytes:
         wf.setsampwidth(params.sampwidth)
         wf.setframerate(params.framerate)
         wf.writeframes(audio[start:end].tobytes())
-    return buf.getvalue()
+    return buf.getvalue(), True
 
 
 def _wake_listen(
@@ -541,6 +544,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Keep filler words and original casing.",
     )
     parser.add_argument(
+        "--list-devices",
+        action="store_true",
+        help="List input devices and exit.",
+    )
+    parser.add_argument(
         "--retry-model",
         default=None,
         metavar="SIZE",
@@ -639,6 +647,24 @@ def main(argv: list[str] | None = None) -> int:
         import threading
 
         threading.Thread(target=_watch_stdin, daemon=True).start()
+
+    if args.list_devices:
+        import sounddevice as sd
+
+        devices = [
+            {"index": index, "name": device["name"]}
+            for index, device in enumerate(sd.query_devices())
+            if device["max_input_channels"] > 0
+        ]
+        print(
+            json.dumps(
+                {
+                    "default_input": sd.query_devices(kind="input")["name"],
+                    "devices": devices,
+                }
+            )
+        )
+        return 0
 
     if args.speak:
         try:
@@ -739,7 +765,11 @@ def main(argv: list[str] | None = None) -> int:
         else:
             speaker = None
             rejected = False
-            if not args.no_verify and voice_id.active():
+            try:
+                wav, speech_found = _trim_to_speech(wav, _vad_model())
+            except Exception:
+                speech_found = True  # trimming is best effort
+            if not args.no_verify and voice_id.active() and speech_found:
                 try:
                     speaker = voice_id.score(_wav_to_float(wav))
                 except Exception:
@@ -757,10 +787,6 @@ def main(argv: list[str] | None = None) -> int:
                         "speaker_score": round(speaker, 2),
                     }
             if not rejected:
-                try:
-                    wav = _trim_to_speech(wav, _vad_model())
-                except Exception:
-                    pass  # trimming is best effort; transcribe the full clip
                 try:
                     result = transcribe(
                         wav,

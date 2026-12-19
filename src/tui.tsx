@@ -130,7 +130,7 @@ export default Plugin.define({
         // On the home screen there is no session yet: create one so the
         // spoken prompt lands somewhere.
         try {
-          const created = await context.client.session.create({})
+          const created = await context.client.session.create({ title: "Voice input" })
           sessionID = created.id
         } catch (error) {
           toast(`Could not create a session: ${String(error)}`, "error")
@@ -184,9 +184,10 @@ export default Plugin.define({
       suppressWake = false
       if (cancelled) {
         cancelled = false
+        startWake()
         return
       }
-      void deliver()
+      void deliver().finally(() => startWake())
     }
 
     const startAnimation = () => {
